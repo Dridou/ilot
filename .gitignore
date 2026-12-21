@@ -1,0 +1,5 @@
+bin/
+obj/
+apercu/
+*.user
+.vs/

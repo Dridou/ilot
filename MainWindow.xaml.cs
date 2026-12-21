@@ -1,0 +1,865 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+using Path = System.IO.Path;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+using Windows.Media.Control;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
+
+namespace Ilot
+{
+    public partial class MainWindow : Window
+    {
+        // Tailles de l'îlot (en pixels WPF, avant l'échelle)
+        private const double CompactH = 32, HudW = 270;
+        private const double ExpandedWMusic = 636, ExpandedWNoMusic = 454, ExpandedH = 144;
+        private const double PulseW = 230, PulseH = 54;
+        private const double RingSize = 66, RingThick = 5;
+
+        private readonly Spring _w = new(190), _h = new(CompactH);
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private double _lastFrame;
+        private bool _animating;
+
+        private bool _expanded, _hud, _playing, _optionsOpen;
+        private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
+        private readonly DispatcherTimer _leaveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
+        private readonly DispatcherTimer _hudTimer = new() { Interval = TimeSpan.FromMilliseconds(1600) };
+        private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
+        private readonly DispatcherTimer _pulseTimer = new() { Interval = TimeSpan.FromSeconds(2.8) };
+        private readonly DispatcherTimer _procKick = new() { Interval = TimeSpan.FromMilliseconds(700) };
+
+        // Page de l'îlot ouvert : 0 = heure + jauges, 1 = programmes
+        private int _page;
+        private bool _pulse;
+        private int _lastHour = -1;
+        private readonly ProcessSampler _procs = new();
+        private readonly List<ProcRowUi> _rows = new();
+        private TextBlock? _hdrCpu, _hdrRam;
+
+        private IntPtr _hwnd;
+        private Forms.NotifyIcon? _tray;
+        private Forms.ToolStripMenuItem? _trayToggle;
+        private bool _userHidden;
+
+        private readonly Settings _s;
+        private bool _loadingOptions;
+
+        // Musique
+        private GlobalSystemMediaTransportControlsSessionManager? _media;
+        private GlobalSystemMediaTransportControlsSession? _session;
+        private bool _hasCover;
+
+        // Volume
+        private MMDeviceEnumerator? _audioEnum;
+        private MMDevice? _speaker;
+
+        private static readonly CultureInfo Fr = new("fr-FR");
+        private readonly bool _preview;
+
+        public MainWindow(bool preview = false)
+        {
+            _preview = preview;
+            _s = preview ? new Settings() : Settings.Load();
+            InitializeComponent();
+            Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
+            Top = 0;
+
+            _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); if (Island.IsMouseOver && _s.Mode == "survol") SetExpanded(true); };
+            _leaveTimer.Tick += (_, _) => { _leaveTimer.Stop(); if (!Island.IsMouseOver && !_optionsOpen && _s.Mode != "ouvert") SetExpanded(false); };
+            _hudTimer.Tick += (_, _) => { _hudTimer.Stop(); _hud = false; UpdateLayers(); };
+            _tick.Tick += (_, _) => OnTick();
+            _pulseTimer.Tick += (_, _) => { _pulseTimer.Stop(); _pulse = false; UpdateLayers(); };
+            _procKick.Tick += (_, _) => { _procKick.Stop(); RefreshProcs(); };
+            BuildProcRows();
+
+            Loaded += async (_, _) =>
+            {
+                ApplySettings();
+                OnTick();
+                if (_preview) return;
+                _tick.Start();
+                CreateTray();
+                InitVolume();
+                await InitMediaAsync();
+            };
+            Closed += (_, _) => Cleanup();
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            _hwnd = new WindowInteropHelper(this).Handle;
+            Native.MakePassive(_hwnd);
+            HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+        }
+
+        // Un clic sur l'îlot ne vole jamais le focus de la fenêtre où tu travailles.
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
+        {
+            if (msg == Native.WM_MOUSEACTIVATE) { handled = true; return new IntPtr(Native.MA_NOACTIVATE); }
+            return IntPtr.Zero;
+        }
+
+        // ───────────── Réglages ─────────────
+
+        private void ApplySettings()
+        {
+            // Couleur d'accent
+            var c = (Color)ColorConverter.ConvertFromString(_s.Accent);
+            Resources["Accent"] = new SolidColorBrush(c);
+            Glow.Color = c;
+            Island.BorderBrush = new SolidColorBrush(Color.FromArgb(0x1A, c.R, c.G, c.B));
+
+            // Taille
+            IslandScale.ScaleX = IslandScale.ScaleY = _s.Scale;
+
+            // Contenu
+            CompactStats.Visibility = _s.CompactStats ? Visibility.Visible : Visibility.Collapsed;
+            MusicCol.Visibility = MusicSep.Visibility = _s.Music ? Visibility.Visible : Visibility.Collapsed;
+            UpdateMusicCompact();
+
+            if (_s.Mode == "ouvert") _expanded = true;
+            else if (_expanded && !_preview && !Island.IsMouseOver && !_optionsOpen) _expanded = false;
+
+            OnTick();
+            RefreshStats();
+            UpdateLayers();
+            if (!_s.HideFullscreen && !_userHidden && !IsVisible) Show();
+        }
+
+        private void LoadOptionsIntoPanel()
+        {
+            _loadingOptions = true;
+            ModeHover.IsChecked = _s.Mode == "survol";
+            ModeClick.IsChecked = _s.Mode == "clic";
+            ModeOpen.IsChecked = _s.Mode == "ouvert";
+            OptStats.IsChecked = _s.CompactStats;
+            PulseBig.IsChecked = _s.HourPulse == "grand";
+            PulseGlow.IsChecked = _s.HourPulse == "lueur";
+            PulseOff.IsChecked = _s.HourPulse == "aucun";
+            SortRam.IsChecked = _s.ProcSort != "cpu";
+            SortCpu.IsChecked = _s.ProcSort == "cpu";
+            OptMusic.IsChecked = _s.Music;
+            OptFullscreen.IsChecked = _s.HideFullscreen;
+            OptStartup.IsChecked = IsStartupOn();
+            SizeS.IsChecked = _s.Scale < 0.95;
+            SizeM.IsChecked = _s.Scale >= 0.95 && _s.Scale <= 1.05;
+            SizeL.IsChecked = _s.Scale > 1.05;
+            foreach (var child in AccentDots.Children)
+                if (child is RadioButton rb) rb.IsChecked = string.Equals((string)rb.Tag, _s.Accent, StringComparison.OrdinalIgnoreCase);
+            _loadingOptions = false;
+        }
+
+        private void Commit()
+        {
+            if (_loadingOptions) return;
+            _s.Save();
+            ApplySettings();
+        }
+
+        private void Mode_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingOptions) return;
+            _s.Mode = sender == ModeOpen ? "ouvert" : sender == ModeClick ? "clic" : "survol";
+            Commit();
+        }
+
+        private void Size_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingOptions) return;
+            _s.Scale = sender == SizeS ? 0.88 : sender == SizeL ? 1.15 : 1.0;
+            Commit();
+        }
+
+        private void Accent_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingOptions || sender is not RadioButton rb) return;
+            _s.Accent = (string)rb.Tag;
+            Commit();
+        }
+
+        private void Option_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender == OptStartup) { SetStartup(OptStartup.IsChecked == true); OptStartup.IsChecked = IsStartupOn(); return; }
+            _s.CompactStats = OptStats.IsChecked == true;
+            _s.Music = OptMusic.IsChecked == true;
+            _s.HideFullscreen = OptFullscreen.IsChecked == true;
+            Commit();
+        }
+
+        private void Pulse_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingOptions) return;
+            _s.HourPulse = sender == PulseBig ? "grand" : sender == PulseGlow ? "lueur" : "aucun";
+            Commit();
+            if (_s.HourPulse != "aucun") HourPulse(DateTime.Now, force: true); // petit essai pour voir le style choisi
+        }
+
+        private void Sort_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingOptions) return;
+            _s.ProcSort = sender == SortCpu ? "cpu" : "ram";
+            Commit();
+            RefreshProcs();
+        }
+
+        private void Island_RightClick(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            OpenOptions();
+        }
+
+        private void OpenOptions()
+        {
+            LoadOptionsIntoPanel();
+            _optionsOpen = true;
+            OptionsPopup.IsOpen = true;
+        }
+
+        private void Options_Closed(object? sender, EventArgs e)
+        {
+            _optionsOpen = false;
+            if (!Island.IsMouseOver && _s.Mode != "ouvert") _leaveTimer.Start();
+        }
+
+        private void HideBtn_Click(object sender, RoutedEventArgs e)
+        {
+            OptionsPopup.IsOpen = false;
+            SetUserHidden(true);
+        }
+
+        private void QuitBtn_Click(object sender, RoutedEventArgs e) => Close();
+
+        private void SetUserHidden(bool hidden)
+        {
+            _userHidden = hidden;
+            if (hidden) Hide(); else Show();
+            if (_trayToggle != null) _trayToggle.Text = hidden ? "Afficher l'îlot" : "Masquer l'îlot";
+        }
+
+        // ───────────── Animation à ressort ─────────────
+
+        private double CompactWidth()
+        {
+            CompactLayer.Measure(new Size(double.PositiveInfinity, CompactH));
+            return Math.Max(150, CompactLayer.DesiredSize.Width + 10);
+        }
+
+        private void Retarget()
+        {
+            if (_expanded) { _w.Target = _s.Music ? ExpandedWMusic : ExpandedWNoMusic; _h.Target = ExpandedH; }
+            else if (_pulse) { _w.Target = PulseW; _h.Target = PulseH; }
+            else if (_hud) { _w.Target = HudW; _h.Target = CompactH; }
+            else { _w.Target = CompactWidth(); _h.Target = CompactH; }
+
+            if (!_animating)
+            {
+                _animating = true;
+                _lastFrame = _clock.Elapsed.TotalSeconds;
+                CompositionTarget.Rendering += OnFrame;
+            }
+        }
+
+        private void OnFrame(object? sender, EventArgs e)
+        {
+            double now = _clock.Elapsed.TotalSeconds;
+            double dt = now - _lastFrame;
+            _lastFrame = now;
+
+            double w = _w.Update(dt), h = _h.Update(dt);
+            Island.Width = Math.Max(1, w);
+            Island.Height = Math.Max(1, h);
+            double r = Math.Min(26, Math.Max(14, h / 2.2));
+            Island.CornerRadius = new CornerRadius(0, 0, r, r);
+
+            // On arrête la boucle au repos : zéro CPU quand rien ne bouge.
+            if (_w.AtRest && _h.AtRest)
+            {
+                CompositionTarget.Rendering -= OnFrame;
+                _animating = false;
+            }
+        }
+
+        // ───────────── États : compact / HUD / étendu ─────────────
+
+        private void Island_MouseEnter(object sender, MouseEventArgs e)
+        {
+            _leaveTimer.Stop();
+            if (!_expanded && _s.Mode == "survol") _hoverTimer.Start();
+        }
+
+        private void Island_MouseLeave(object sender, MouseEventArgs e)
+        {
+            _hoverTimer.Stop();
+            if (_expanded && _s.Mode != "ouvert") _leaveTimer.Start();
+        }
+
+        private void Island_LeftClick(object sender, MouseButtonEventArgs e)
+        {
+            if (_s.Mode == "clic") SetExpanded(!_expanded);
+            else if (_expanded) SetPage(1 - _page);
+        }
+
+        private void Island_Wheel(object sender, MouseWheelEventArgs e)
+        {
+            if (!_expanded) return;
+            SetPage(e.Delta < 0 ? 1 : 0);
+            e.Handled = true;
+        }
+
+        private void Dot_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is FrameworkElement fe) SetPage(int.Parse((string)fe.Tag));
+        }
+
+        private void SetPage(int page)
+        {
+            if (_page == page) return;
+            _page = page;
+            if (page == 1) { RefreshProcs(); _procKick.Start(); }
+            ShowPage();
+        }
+
+        private void ShowPage()
+        {
+            bool procs = _page == 1;
+            var incoming = procs ? (UIElement)Page2 : Page1;
+            var outgoing = procs ? (UIElement)Page1 : Page2;
+            incoming.Visibility = Visibility.Visible;
+            Fade(incoming, 1, 60);
+            Fade(outgoing, 0, 0, () => { if ((_page == 1) == (outgoing == Page1)) outgoing.Visibility = Visibility.Collapsed; });
+            Dot1.SetResourceReference(Shape.FillProperty, procs ? "Faint" : "Accent");
+            Dot2.SetResourceReference(Shape.FillProperty, procs ? "Accent" : "Faint");
+        }
+
+        private void SetExpanded(bool on)
+        {
+            if (_expanded == on) return;
+            _expanded = on;
+            if (on) RefreshStats();
+            UpdateLayers();
+        }
+
+        private void UpdateLayers()
+        {
+            bool pulse = _pulse && !_expanded;
+            bool compact = !_expanded && !_hud && !pulse;
+            Fade(CompactLayer, compact ? 1 : 0, compact ? 120 : 0);
+            Fade(HudLayer, !_expanded && !pulse && _hud ? 1 : 0, 0);
+            Fade(PulseLayer, pulse ? 1 : 0, pulse ? 140 : 0);
+            if (_expanded) PageDots.Visibility = Visibility.Visible;
+            Fade(PageDots, _expanded ? 1 : 0, _expanded ? 160 : 0, () =>
+            {
+                if (!_expanded) PageDots.Visibility = Visibility.Collapsed;
+            });
+            if (_expanded) ExpandedLayer.Visibility = Visibility.Visible;
+            Fade(ExpandedLayer, _expanded ? 1 : 0, _expanded ? 110 : 0, () =>
+            {
+                if (!_expanded) ExpandedLayer.Visibility = Visibility.Collapsed;
+            });
+            ExpandedLayer.IsHitTestVisible = _expanded;
+            Glow.Opacity = _expanded ? 0.35 : 0.18;
+            Retarget();
+        }
+
+        private static void Fade(UIElement el, double to, int delayMs, Action? done = null)
+        {
+            var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(to > 0 ? 200 : 90))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(delayMs),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            if (done != null) a.Completed += (_, _) => done();
+            el.BeginAnimation(OpacityProperty, a);
+        }
+
+        // ───────────── Horloge, système, plein écran ─────────────
+
+        private int _seconds;
+        private void OnTick()
+        {
+            var now = DateTime.Now;
+            string hm = now.ToString("HH:mm", Fr);
+            CompactTime.Text = hm;                       // barre : heure seule
+            BigTime.Text = hm;                           // ouvert : avec les secondes
+            BigSec.Text = now.ToString(":ss", Fr);
+            DateText.Text = now.ToString("dddd d MMMM", Fr);
+
+            if (++_seconds % 2 == 0)
+            {
+                if (_expanded || _s.CompactStats) RefreshStats();
+                if (_expanded && _page == 1) RefreshProcs();
+            }
+
+            // Pulse à chaque heure pile.
+            if (_lastHour >= 0 && now.Hour != _lastHour) HourPulse(now);
+            _lastHour = now.Hour;
+
+            if (_preview) return;
+            // Cache l'îlot pendant un jeu / une vidéo plein écran (si l'option est active).
+            if (!_userHidden)
+            {
+                bool full = _s.HideFullscreen && Native.FullscreenAppRunning();
+                if (full && IsVisible) Hide();
+                else if (!full && !IsVisible) Show();
+            }
+            if (IsVisible) Native.KeepOnTop(_hwnd);
+        }
+
+        private void RefreshStats()
+        {
+            int cpu = Native.CpuPercent(), ram = Native.RamPercent();
+            var (used, total) = Native.RamGb();
+
+            CpuText.Text = cpu + "%";
+            RamText.Text = ram + "%";
+            RamLabel.Text = total > 0 ? used.ToString("0.0", Fr) + " / " + total.ToString("0", Fr) + " Go" : "";
+            CpuArc.Data = Arc(cpu / 100.0);
+            RamArc.Data = Arc(ram / 100.0);
+
+            int vram = 0;
+            if (_expanded || _preview)
+            {
+                var (vUsed, vTotal) = Native.VramGb();
+                vram = vTotal > 0 ? (int)Math.Round(100 * vUsed / vTotal) : 0;
+                VramText.Text = vTotal > 0 ? vram + "%" : "—";
+                VramLabel.Text = vTotal > 0 ? vUsed.ToString("0.0", Fr) + " / " + vTotal.ToString("0", Fr) + " Go" : "";
+                VramArc.Data = Arc(vram / 100.0);
+            }
+            // Rouge doux quand ça chauffe.
+            var hot = new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B));
+            CpuArc.Stroke = cpu >= 85 ? hot : (Brush)Resources["Accent"];
+            RamArc.Stroke = ram >= 90 ? hot : (Brush)Resources["Accent"];
+            VramArc.Stroke = vram >= 90 ? hot : (Brush)Resources["Accent"];
+
+            string oldCompact = CompactCpu.Text + CompactRam.Text;
+            CompactCpu.Text = cpu + "%";
+            CompactRam.Text = ram + "%";
+            if (!_expanded && !_hud && oldCompact != CompactCpu.Text + CompactRam.Text) Retarget();
+        }
+
+        // ───────────── Pulse de l'heure pile ─────────────
+
+        private void HourPulse(DateTime t, bool force = false)
+        {
+            if (_s.HourPulse == "aucun" || !IsVisible || (_expanded && !force)) return;
+
+            // Vague de lumière (les deux styles)
+            var glow = new DoubleAnimation(0.18, 0.95, TimeSpan.FromMilliseconds(420))
+            { AutoReverse = true, RepeatBehavior = new RepeatBehavior(3), FillBehavior = FillBehavior.Stop,
+              EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+            var blur = new DoubleAnimation(16, 44, TimeSpan.FromMilliseconds(420))
+            { AutoReverse = true, RepeatBehavior = new RepeatBehavior(3), FillBehavior = FillBehavior.Stop };
+            Glow.BeginAnimation(DropShadowEffect.OpacityProperty, glow);
+            Glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, blur);
+
+            if (_s.HourPulse == "grand" && !_expanded)
+            {
+                PulseText.Text = t.ToString("HH:00", Fr);
+                _pulse = true;
+                _pulseTimer.Stop();
+                _pulseTimer.Start();
+                UpdateLayers();
+            }
+        }
+
+        // ───────────── Page Programmes ─────────────
+
+        private sealed class ProcRowUi
+        {
+            public Grid Row = null!;
+            public Image Icon = null!;
+            public Ellipse NoIcon = null!;
+            public TextBlock Name = null!, Count = null!, CpuText = null!, RamText = null!;
+            public ColumnDefinition CpuOn = null!, CpuOff = null!, RamOn = null!, RamOff = null!;
+        }
+
+        private static Grid RowGrid()
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            return g;
+        }
+
+        private TextBlock Small(string text, int col)
+        {
+            var t = new TextBlock { Text = text, FontSize = 10, FontWeight = FontWeights.SemiBold };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+            Grid.SetColumn(t, col);
+            return t;
+        }
+
+        /// Une barre + sa valeur ; la barre est faite de deux colonnes « étoile » (plein / vide).
+        private Grid Meter(int col, out ColumnDefinition on, out ColumnDefinition off, out TextBlock text)
+        {
+            var cell = new Grid();
+            cell.ColumnDefinitions.Add(new ColumnDefinition());
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+            var track = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            track.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x1F, 255, 255, 255)), CornerRadius = new CornerRadius(2) });
+            var fillHost = new Grid();
+            on = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
+            off = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+            fillHost.ColumnDefinitions.Add(on);
+            fillHost.ColumnDefinitions.Add(off);
+            var fill = new Border { CornerRadius = new CornerRadius(2) };
+            fill.SetResourceReference(Border.BackgroundProperty, "Accent");
+            fillHost.Children.Add(fill);
+            track.Children.Add(fillHost);
+            cell.Children.Add(track);
+            text = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(text, 1);
+            cell.Children.Add(text);
+            Grid.SetColumn(cell, col);
+            return cell;
+        }
+
+        private void BuildProcRows()
+        {
+            var hdr = RowGrid();
+            hdr.Children.Add(Small("PROGRAMMES", 1));
+            _hdrCpu = Small("CPU", 2);
+            _hdrRam = Small("RAM", 4);
+            hdr.Children.Add(_hdrCpu);
+            hdr.Children.Add(_hdrRam);
+            ProcHeader.Children.Add(hdr);
+
+            for (int i = 0; i < 5; i++)
+            {
+                var ui = new ProcRowUi { Row = RowGrid() };
+                ui.Row.Height = 17;
+                ui.Row.Margin = new Thickness(0, 0, 0, 1.5);
+                ui.Icon = new Image { Width = 15, Height = 15, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+                RenderOptions.SetBitmapScalingMode(ui.Icon, BitmapScalingMode.HighQuality);
+                ui.NoIcon = new Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0) };
+                ui.NoIcon.SetResourceReference(Shape.FillProperty, "Accent");
+                var name = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0) };
+                ui.Name = new TextBlock();
+                ui.Count = new TextBlock();
+                var nameRun = new Run();
+                var countRun = new Run { FontSize = 10.5 };
+                countRun.SetResourceReference(TextElement.ForegroundProperty, "Faint");
+                name.Inlines.Add(nameRun);
+                name.Inlines.Add(countRun);
+                ui.Name = name;
+                ui.Name.Tag = (nameRun, countRun);
+                Grid.SetColumn(name, 1);
+                ui.Row.Children.Add(ui.Icon);
+                ui.Row.Children.Add(ui.NoIcon);
+                ui.Row.Children.Add(name);
+                ui.Row.Children.Add(Meter(2, out ui.CpuOn, out ui.CpuOff, out ui.CpuText));
+                ui.Row.Children.Add(Meter(4, out ui.RamOn, out ui.RamOff, out ui.RamText));
+                ProcRows.Children.Add(ui.Row);
+                _rows.Add(ui);
+            }
+        }
+
+        private void RefreshProcs()
+        {
+            bool byCpu = _s.ProcSort == "cpu";
+            if (_hdrCpu != null) _hdrCpu.Text = byCpu ? "CPU ▾" : "CPU";
+            if (_hdrRam != null) _hdrRam.Text = byCpu ? "RAM" : "RAM ▾";
+
+            List<ProcRow> list;
+            try { list = _procs.Sample(byCpu, _rows.Count); } catch { return; }
+            double maxCpu = Math.Max(5, list.Count > 0 ? list.Max(r => r.Cpu) : 0);
+            double maxRam = Math.Max(0.1, list.Count > 0 ? list.Max(r => r.RamGb) : 0);
+
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                var ui = _rows[i];
+                if (i >= list.Count) { ui.Row.Visibility = Visibility.Hidden; continue; }
+                var r = list[i];
+                ui.Row.Visibility = Visibility.Visible;
+                var (nameRun, countRun) = ((Run, Run))ui.Name.Tag;
+                nameRun.Text = r.Name;
+                countRun.Text = r.Count > 1 ? "  ×" + r.Count : "";
+                ui.Icon.Source = r.Icon;
+                ui.NoIcon.Visibility = r.Icon == null ? Visibility.Visible : Visibility.Collapsed;
+                ui.CpuText.Text = (r.Cpu < 10 ? r.Cpu.ToString("0.0", Fr) : r.Cpu.ToString("0", Fr)) + " %";
+                ui.RamText.Text = r.RamGb >= 1 ? r.RamGb.ToString("0.0", Fr) + " Go" : (r.RamGb * 1024).ToString("0", Fr) + " Mo";
+                double fc = Math.Clamp(r.Cpu / maxCpu, 0, 1), fr = Math.Clamp(r.RamGb / maxRam, 0, 1);
+                ui.CpuOn.Width = new GridLength(fc, GridUnitType.Star);
+                ui.CpuOff.Width = new GridLength(1 - fc, GridUnitType.Star);
+                ui.RamOn.Width = new GridLength(fr, GridUnitType.Star);
+                ui.RamOff.Width = new GridLength(1 - fr, GridUnitType.Star);
+            }
+        }
+
+        /// Arc de cercle qui part du haut, dans le sens des aiguilles, pour une jauge ronde.
+        private static Geometry Arc(double pct)
+        {
+            pct = Math.Clamp(pct, 0.001, 0.9999);
+            double r = (RingSize - RingThick) / 2, c = RingSize / 2;
+            double a = pct * 2 * Math.PI;
+            var start = new Point(c, c - r);
+            var end = new Point(c + r * Math.Sin(a), c - r * Math.Cos(a));
+            var fig = new PathFigure { StartPoint = start, IsClosed = false };
+            fig.Segments.Add(new ArcSegment(end, new Size(r, r), 0, a > Math.PI, SweepDirection.Clockwise, true));
+            var g = new PathGeometry(new[] { fig });
+            g.Freeze();
+            return g;
+        }
+
+        // ───────────── Musique (API média de Windows) ─────────────
+
+        private async Task InitMediaAsync()
+        {
+            try
+            {
+                _media = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                _media.CurrentSessionChanged += (_, _) => Dispatcher.InvokeAsync(BindSession);
+                BindSession();
+            }
+            catch { /* pas d'API média : l'îlot marche quand même */ }
+        }
+
+        private void BindSession()
+        {
+            if (_session != null)
+            {
+                _session.MediaPropertiesChanged -= OnMediaChanged;
+                _session.PlaybackInfoChanged -= OnPlaybackChanged;
+            }
+            _session = _media?.GetCurrentSession();
+            if (_session != null)
+            {
+                _session.MediaPropertiesChanged += OnMediaChanged;
+                _session.PlaybackInfoChanged += OnPlaybackChanged;
+            }
+            _ = RefreshMediaAsync();
+        }
+
+        private void OnMediaChanged(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) =>
+            Dispatcher.InvokeAsync(() => _ = RefreshMediaAsync());
+
+        private void OnPlaybackChanged(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) =>
+            Dispatcher.InvokeAsync(() => _ = RefreshMediaAsync());
+
+        private async Task RefreshMediaAsync()
+        {
+            var s = _session;
+            if (s == null) { ShowMedia(null, null, false, null); return; }
+            try
+            {
+                var props = await s.TryGetMediaPropertiesAsync();
+                bool playing = s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                ImageSource? cover = null;
+                if (props?.Thumbnail != null)
+                {
+                    using var ras = await props.Thumbnail.OpenReadAsync();
+                    using var src = ras.AsStreamForRead();
+                    var ms = new MemoryStream();
+                    await src.CopyToAsync(ms);
+                    ms.Position = 0;
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = 120;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    cover = bmp;
+                }
+                if (s != _session) return; // la session a changé entre-temps
+                ShowMedia(props?.Title, props?.Artist, playing, cover);
+            }
+            catch { }
+        }
+
+        private void ShowMedia(string? title, string? artist, bool playing, ImageSource? cover)
+        {
+            bool hasTrack = !string.IsNullOrWhiteSpace(title);
+            TitleText.Text = hasTrack ? title : "Rien en lecture";
+            ArtistText.Text = hasTrack ? (string.IsNullOrWhiteSpace(artist) ? " " : artist) : "—";
+            CoverBrush.ImageSource = cover;
+            MiniCoverBrush.ImageSource = cover;
+            CoverPlaceholder.Visibility = cover == null ? Visibility.Visible : Visibility.Collapsed;
+            PlayBtn.Content = playing ? "\uE769" : "\uE768";
+
+            bool wasPlaying = _playing;
+            _playing = playing && hasTrack;
+            _hasCover = cover != null;
+            UpdateMusicCompact();
+            if (_playing != wasPlaying) Retarget();
+        }
+
+        /// Petite pochette dans la barre, seulement si la musique est activée.
+        private void UpdateMusicCompact()
+        {
+            bool show = _s.Music && _playing;
+            MiniCover.Visibility = show && _hasCover ? Visibility.Visible : Visibility.Collapsed;
+            Pulse.Visibility = MiniCover.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+
+        private async void Prev_Click(object sender, RoutedEventArgs e) { if (_session != null) await _session.TrySkipPreviousAsync(); }
+        private async void Play_Click(object sender, RoutedEventArgs e) { if (_session != null) await _session.TryTogglePlayPauseAsync(); }
+        private async void Next_Click(object sender, RoutedEventArgs e) { if (_session != null) await _session.TrySkipNextAsync(); }
+
+        // ───────────── Volume (Core Audio) ─────────────
+
+        private void InitVolume()
+        {
+            try
+            {
+                _audioEnum = new MMDeviceEnumerator();
+                _speaker = _audioEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                _speaker.AudioEndpointVolume.OnVolumeNotification += d =>
+                    Dispatcher.InvokeAsync(() => ShowHud(d.MasterVolume, d.Muted));
+            }
+            catch { }
+        }
+
+        private void ShowHud(float volume, bool muted)
+        {
+            int pct = (int)Math.Round(volume * 100);
+            HudText.Text = muted ? "—" : pct.ToString();
+            HudIcon.Text = muted || pct == 0 ? "\uE74F" : pct < 34 ? "\uE993" : pct < 67 ? "\uE994" : "\uE995";
+            var target = muted ? 0 : (HudW - 28 - 14 - 40 - 20) * volume;
+            HudFill.BeginAnimation(WidthProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(120)));
+            if (_expanded) return;
+            _hud = true;
+            _hudTimer.Stop();
+            _hudTimer.Start();
+            UpdateLayers();
+        }
+
+        // ───────────── Icône dans la zone de notification ─────────────
+
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        private void CreateTray()
+        {
+            var menu = new Forms.ContextMenuStrip();
+            _trayToggle = new Forms.ToolStripMenuItem("Masquer l'îlot");
+            _trayToggle.Click += (_, _) => SetUserHidden(!_userHidden);
+            menu.Items.Add(_trayToggle);
+            menu.Items.Add("Options…", null, (_, _) => { if (_userHidden) SetUserHidden(false); OpenOptions(); });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add("Quitter", null, (_, _) => Close());
+
+            _tray = new Forms.NotifyIcon { Icon = MakeTrayIcon(), Text = "Ilot (clic droit sur l'îlot = options)", ContextMenuStrip = menu, Visible = true };
+        }
+
+        private static Drawing.Icon MakeTrayIcon()
+        {
+            using var bmp = new Drawing.Bitmap(32, 32);
+            using (var g = Drawing.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Drawing.Color.Transparent);
+                using var black = new Drawing.SolidBrush(Drawing.Color.FromArgb(10, 10, 10));
+                using var cyan = new Drawing.SolidBrush(Drawing.Color.FromArgb(79, 209, 255));
+                g.FillRectangle(black, 2, 8, 28, 16);
+                g.FillEllipse(cyan, 6, 12, 8, 8);
+            }
+            return Drawing.Icon.FromHandle(bmp.GetHicon());
+        }
+
+        private static bool IsStartupOn()
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey);
+            return k?.GetValue("Ilot") is string;
+        }
+
+        private static void SetStartup(bool on)
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (on) k.SetValue("Ilot", "\"" + Environment.ProcessPath + "\"");
+            else k.DeleteValue("Ilot", false);
+        }
+
+        // ───────────── Mode aperçu : rend les états en PNG ─────────────
+
+        public async Task RenderPreviewAsync(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            await Task.Delay(400);
+            RefreshStats(); await Task.Delay(1000); RefreshStats();
+            ShowMedia("Midnight City", "M83", true, null);
+            await Task.Delay(1200);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "1-compact.png"));
+
+            ShowHud(0.62f, false);
+            await Task.Delay(900);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "2-volume.png"));
+
+            _hudTimer.Stop(); _hud = false;
+            _expanded = true; RefreshStats(); UpdateLayers();
+            await Task.Delay(1400);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "3-etendu.png"));
+
+            SetPage(1);
+            await Task.Delay(1600);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "6-programmes.png"));
+            SetPage(0);
+
+            _s.Music = false; _s.Accent = "#A78BFA"; ApplySettings();
+            await Task.Delay(1400);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "4-etendu-sans-musique.png"));
+
+            _s.Music = true; _s.Accent = "#4FD1FF"; _expanded = false; ApplySettings();
+            await Task.Delay(900);
+            HourPulse(new DateTime(2026, 12, 21, 20, 0, 0));
+            await Task.Delay(700);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "7-pulse.png"));
+            await Task.Delay(2600);
+            OpenOptions();
+            await Task.Delay(800);
+            Save(OptionsPanel, Path.Combine(dir, "5-options.png"), 14);
+            Close();
+        }
+
+        private static void Save(FrameworkElement? el, string path, double pad = 0)
+        {
+            if (el == null) return;
+            int w = (int)(el.ActualWidth + pad * 2), h = (int)(el.ActualHeight + pad * 2);
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(38, 52, 78), Color.FromRgb(16, 20, 30), 90), null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(new VisualBrush(el), null, new Rect(pad, pad, el.ActualWidth, el.ActualHeight));
+            }
+            var rtb = new RenderTargetBitmap(w * 2, h * 2, 192, 192, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using var fs = File.Create(path);
+            enc.Save(fs);
+        }
+
+        private void Cleanup()
+        {
+            _tick.Stop();
+            if (_animating) CompositionTarget.Rendering -= OnFrame;
+            if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
+            _speaker?.Dispose();
+            _audioEnum?.Dispose();
+        }
+    }
+}
