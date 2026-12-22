@@ -13,7 +13,7 @@ namespace Ilot
 {
     public sealed record ProcRow(string Name, int Count, double Cpu, double RamGb, double VramGb, ImageSource? Icon);
 
-    /// Relève CPU et RAM par programme (regroupés par nom : tous les « claude » ensemble, etc.).
+    /// Samples CPU and RAM per program (grouped by name: all "claude" together, etc.).
     public sealed class ProcessSampler
     {
         private Dictionary<int, TimeSpan> _lastCpu = new();
@@ -45,10 +45,10 @@ namespace Ilot
                         nextCpu[p.Id] = t;
                         if (_lastCpu.TryGetValue(p.Id, out var before)) delta = Math.Max(0, (t - before).TotalSeconds);
                     }
-                    catch { } // processus protégé : RAM seulement
+                    catch { } // protected process: RAM only
                     long ram = p.WorkingSet64;
                     groups.TryGetValue(key, out var g);
-                    // On garde le pid du plus gros processus du groupe pour trouver son nom et son icône.
+                    // Keep the pid of the group's largest process to find its name and icon.
                     int pid = g.n == 0 || ram > g.ram / Math.Max(1, g.n) ? p.Id : g.pid;
                     vramByPid.TryGetValue(p.Id, out long vram);
                     groups[key] = (g.cpuSec + delta, g.ram + ram, g.vram + vram, g.n + 1, pid);

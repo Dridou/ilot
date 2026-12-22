@@ -1,11 +1,11 @@
-// IlotFans : petit service Windows (compte SYSTEM) qui lit et règle les ventilateurs pour Ilot.
+// IlotFans: small Windows service (SYSTEM account) that reads and sets the fans for Ilot.
 //
-// Sécurité, par conception :
-// - Il ne sait faire que 3 choses : GET (lire), SET n (régler à n %), AUTO (rendre la main au BIOS).
-// - Canal local (pipe nommé) ouvert au seul compte Windows qui l'a installé ; le réseau est refusé.
-// - Plancher et seuils de température codés ici, jamais modifiables depuis Ilot.
-// - Sans nouvelles d'Ilot pendant 20 s, ou à l'arrêt du service : retour au réglage du BIOS.
-// - Au-dessus de 85 °C (CPU ou GPU) : 100 % jusqu'à redescendre sous 78 °C.
+// Security, by design:
+// - It can only do 3 things: GET (read), SET n (set to n %), AUTO (hand control back to the BIOS).
+// - Local channel (named pipe) open only to the Windows account that installed it; the network is refused.
+// - Floor and temperature thresholds are hardcoded here, never changeable from Ilot.
+// - No word from Ilot for 20 s, or when the service stops: back to the BIOS setting.
+// - Above 85 °C (CPU or GPU): 100 % until it drops below 78 °C.
 
 using IlotFans;
 using Microsoft.Extensions.DependencyInjection;

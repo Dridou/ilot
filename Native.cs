@@ -23,7 +23,7 @@ namespace Ilot
         }
         [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MemStatus m);
 
-        /// Pas dans la barre des tâches, pas dans Alt+Tab, ne prend jamais le focus.
+        /// Not in the taskbar, not in Alt+Tab, never takes focus.
         internal static void MakePassive(IntPtr hwnd)
         {
             int s = GetWindowLong(hwnd, GWL_EXSTYLE);
@@ -31,22 +31,22 @@ namespace Ilot
             SetWindowLong(hwnd, GWL_EXSTYLE, s);
         }
 
-        /// Remet la fenêtre tout en haut de la pile, sans la déplacer ni l'activer.
+        /// Puts the window back on top of the stack, without moving or activating it.
         internal static void KeepOnTop(IntPtr hwnd) =>
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
 
-        /// Vrai quand un jeu ou une vidéo plein écran tourne : l'îlot se cache.
+        /// True when a fullscreen game or video is running: the island hides.
         internal static bool FullscreenAppRunning()
         {
             if (SHQueryUserNotificationState(out int s) != 0) return false;
-            return s == 2 || s == 3 || s == 4; // BUSY, D3D plein écran, mode présentation
+            return s == 2 || s == 3 || s == 4; // BUSY, fullscreen D3D, presentation mode
         }
 
         private static long _lastIdle, _lastTotal;
         internal static int CpuPercent()
         {
             if (!GetSystemTimes(out long idle, out long kernel, out long user)) return 0;
-            long total = kernel + user; // kernel inclut idle
+            long total = kernel + user; // kernel includes idle
             long dIdle = idle - _lastIdle, dTotal = total - _lastTotal;
             _lastIdle = idle; _lastTotal = total;
             if (dTotal <= 0) return 0;
@@ -59,7 +59,7 @@ namespace Ilot
             return GlobalMemoryStatusEx(ref m) ? (int)m.MemoryLoad : 0;
         }
 
-        // ───── VRAM : compteur Windows « GPU Adapter Memory » (marche pour toutes les cartes) ─────
+        // ───── VRAM: Windows "GPU Adapter Memory" counter (works for all cards) ─────
 
         [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhOpenQuery(string? src, IntPtr user, out IntPtr query);
         [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhAddEnglishCounter(IntPtr query, string path, IntPtr user, out IntPtr counter);
@@ -70,7 +70,7 @@ namespace Ilot
         private static IntPtr _vramQuery, _vramCounter;
         private static double _vramTotal = -1;
 
-        /// VRAM utilisée et totale, en Go (0,0 si indisponible).
+        /// VRAM used and total, in GB (0,0 if unavailable).
         internal static (double used, double total) VramGb()
         {
             try
@@ -91,7 +91,7 @@ namespace Ilot
                 try
                 {
                     if (PdhGetFormattedCounterArray(_vramCounter, PDH_FMT_LARGE, ref size, out uint n, buf) != 0) return (0, _vramTotal);
-                    // PDH_FMT_COUNTERVALUE_ITEM (x64) : nom (8) + statut (4) + bourrage (4) + valeur (8) = 24 octets
+                    // PDH_FMT_COUNTERVALUE_ITEM (x64) : name (8) + status (4) + padding (4) + value (8) = 24 bytes
                     long sum = 0;
                     for (int i = 0; i < n; i++) sum += Marshal.ReadInt64(buf, i * 24 + 16);
                     return (sum / G, _vramTotal);
@@ -103,8 +103,8 @@ namespace Ilot
 
         private static IntPtr _procVramQuery, _procVramCounter;
 
-        /// VRAM réellement occupée par chaque processus (compteur « GPU Process Memory \ Local Usage »), en octets, par pid.
-        /// (« Dedicated Usage » par processus donne des valeurs fausses, d'où « Local Usage ».)
+        /// VRAM actually used by each process ("GPU Process Memory \ Local Usage" counter), in bytes, per pid.
+        /// (Per-process "Dedicated Usage" gives wrong values, hence "Local Usage".)
         internal static System.Collections.Generic.Dictionary<int, long> ProcessVramBytes()
         {
             var map = new System.Collections.Generic.Dictionary<int, long>();
@@ -128,7 +128,7 @@ namespace Ilot
                     {
                         string? name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buf, i * 24));
                         long v = Marshal.ReadInt64(buf, i * 24 + 16);
-                        // nom : pid_1234_luid_0x..._phys_0
+                        // name: pid_1234_luid_0x..._phys_0
                         if (name == null || !name.StartsWith("pid_") || v <= 0) continue;
                         int end = name.IndexOf('_', 4);
                         if (end > 4 && int.TryParse(name.AsSpan(4, end - 4), out int pid))
@@ -163,7 +163,7 @@ namespace Ilot
             return best;
         }
 
-        // ───── Chemin d'un exe, même pour un processus protégé ─────
+        // ───── Path of an exe, even for a protected process ─────
 
         [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
@@ -185,7 +185,7 @@ namespace Ilot
 
         private const double G = 1024.0 * 1024 * 1024;
 
-        /// Mémoire utilisée et totale, en Go.
+        /// Memory used and total, in GB.
         internal static (double used, double total) RamGb()
         {
             var m = new MemStatus { Length = (uint)Marshal.SizeOf<MemStatus>() };

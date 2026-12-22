@@ -1,23 +1,24 @@
 # Ilot
 
-Encoche façon « Dynamic Island » pour Windows, en haut de l'écran. WPF, .NET 9, C#.
-Projet perso d'Adrien : réponses en français, visuel d'abord, peu de mots.
+A Dynamic Island–style notch for Windows, at the top of the screen. WPF, .NET 9, C#.
 
-## Construire et lancer
-- `dotnet build -c Release` (le `nuget.config` local est nécessaire : le PC n'a pas de source NuGet globale).
-- Programme : `bin\Release\net9.0-windows10.0.19041.0\Ilot.exe`. Une seule copie à la fois (mutex) : fermer Ilot avant de recompiler.
-- `Ilot.exe --apercu <dossier>` enregistre des PNG de chaque état (compact, volume, étendu, options) sans toucher la souris. S'en servir pour vérifier un changement visuel.
+## Build and run
+- `dotnet build -c Release` (the local `nuget.config` points at nuget.org).
+- Output: `bin\Release\net9.0-windows10.0.19041.0\Ilot.exe`. Single instance (mutex): close Ilot before rebuilding in place, or build with `-o` elsewhere.
+- `Ilot.exe --preview <folder>` saves a PNG of every state (compact, volume, medium, apps, fans, large, pulse, options) with sample data, without touching the mouse. Use it to check any visual change.
 
-## Fichiers
-- `MainWindow.xaml(.cs)` : l'îlot (compact / HUD volume / pulse horaire / moyen sur 3 pages : jauges, programmes, ventilateurs ; grand = les 3 sur un écran, bouton en haut à droite) et le panneau d'options (clic droit).
-- `Processes.cs` : relevé CPU/RAM par programme (regroupé par nom), seulement quand la page Programmes est visible.
-- `Settings.cs` : réglages, enregistrés dans `%APPDATA%\Ilot\reglages.json`.
-- `Native.cs` : appels Windows (fenêtre passive, plein écran, CPU, RAM, VRAM via le compteur PDH « GPU Adapter Memory »).
-- `FanClient.cs` : parle au service `IlotFans` par le pipe local `IlotFans` (GET / SET n / AUTO, rien d'autre).
-- `IlotFans/` : service Windows (SYSTEM) qui lit et règle les ventilateurs via LibreHardwareMonitorLib 0.9.6 + pilote PawnIO. Plancher 25 %, 100 % au-dessus de 85 °C, retour BIOS après 20 s sans Ilot. Seuls les ventilateurs carte mère suivent le slider ; GPU en auto. Installé dans `C:\Program Files\Ilot\IlotFans` (modifiable par admin seulement). Mise à jour : `dotnet publish IlotFans -c Release -o IlotFans\publish` puis `IlotFans\installer.ps1` en admin.
-- `Spring.cs` : animation à ressort de la taille de l'îlot.
+## Files
+- `MainWindow.xaml(.cs)`: the island (compact / volume HUD / hourly pulse / medium with 3 pages: gauges, apps, fans; large = all three on one screen, button top-right) and the right-click options panel.
+- `Processes.cs`: per-app CPU / RAM / VRAM grouped by name, sampled only while visible.
+- `Settings.cs`: settings in `%APPDATA%\Ilot\settings.json` (reads and migrates the old `reglages.json` and its French values).
+- `Native.cs`: Windows calls (passive window, fullscreen, CPU, RAM, VRAM via PDH `GPU Adapter Memory` and per-process `GPU Process Memory \ Local Usage`).
+- `FanClient.cs`: talks to the `IlotFans` service over the local pipe `IlotFans` (GET / SET n / AUTO only).
+- `IlotFans/`: Windows service (LocalSystem) reading and setting fans via LibreHardwareMonitorLib 0.9.6 + PawnIO. 25 % floor, 100 % above 85 °C, back to BIOS after 20 s without Ilot. Only Super I/O headers follow the slider; GPU stays auto. Installed to `C:\Program Files\Ilot\IlotFans`. Update: `dotnet publish IlotFans -c Release -o IlotFans\publish` then `IlotFans\install.ps1` as admin.
+- `Spring.cs`: spring animation of the island's size.
 
-## Priorités de design
-- Heure, date, CPU, RAM, VRAM d'abord. La musique reste petite (environ moitié de la place des stats), sans animation.
-- Secondes seulement quand l'îlot est ouvert. Pas de numéro de semaine ni de jour de l'année.
-- Accent par défaut cyan `#4FD1FF`, fond noir. Ne jamais voler le focus de la fenêtre active.
+## Design rules
+- Time, date, CPU, RAM, VRAM first. Music stays small, no animation.
+- Seconds only when open. No week number or day of year.
+- Default accent cyan `#4FD1FF` on black. Never steal focus from the active window.
+- Ilot never runs as admin; only IlotFans does. Safety limits stay hard-coded in the service.
+- UI text in English; dates and numbers follow the Windows culture.

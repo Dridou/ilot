@@ -4,38 +4,53 @@ using System.Text.Json;
 
 namespace Ilot
 {
-    /// Réglages d'Ilot, enregistrés dans %APPDATA%\Ilot\reglages.json.
+    /// Ilot settings, saved in %APPDATA%\Ilot\settings.json.
     public sealed class Settings
     {
-        /// "survol" : s'ouvre au passage de la souris ; "clic" : s'ouvre au clic ; "ouvert" : toujours ouvert.
-        public string Mode { get; set; } = "survol";
+        /// "hover": opens when the mouse passes over; "click": opens on click; "open": always open.
+        public string Mode { get; set; } = "hover";
         public bool Music { get; set; } = true;
         public bool CompactStats { get; set; } = true;
-        /// Ouvert en grand (tout sur un écran) plutôt qu'en moyen (pages).
+        /// Open as "large" (everything on one screen) instead of "medium" (pages).
         public bool Big { get; set; } = false;
-        /// Pulse à chaque heure pile : "grand" (s'agrandit et montre l'heure), "lueur" (lumière seule) ou "aucun".
-        public string HourPulse { get; set; } = "grand";
-        /// Tri de la page Programmes : "ram" ou "cpu".
+        /// Pulse on the hour: "big" (grows and shows the time), "glow" (light only) or "off".
+        public string HourPulse { get; set; } = "big";
+        /// Apps page sort: "ram", "cpu" or "vram".
         public string ProcSort { get; set; } = "ram";
-        /// Ventilateurs : false = BIOS (auto) ; true = FanPercent appliqué par le service IlotFans.
+        /// Fans: false = BIOS (auto); true = FanPercent applied by the IlotFans service.
         public bool FanManual { get; set; } = false;
         public int FanPercent { get; set; } = 50;
         public bool HideFullscreen { get; set; } = true;
         public string Accent { get; set; } = "#4FD1FF";
         public double Scale { get; set; } = 1.0;
 
-        private static string FilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ilot", "reglages.json");
+        private static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ilot");
+        private static string FilePath => Path.Combine(Dir, "settings.json");
+        private static string OldFilePath => Path.Combine(Dir, "reglages.json"); // name used by early versions
 
         public static Settings Load()
         {
+            var s = new Settings();
             try
             {
-                if (File.Exists(FilePath))
-                    return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+                string path = File.Exists(FilePath) ? FilePath : OldFilePath;
+                if (File.Exists(path)) s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? s;
             }
             catch { }
-            return new Settings();
+            s.Normalize();
+            return s;
+        }
+
+        /// Maps values from early (French) versions and clamps anything out of range.
+        private void Normalize()
+        {
+            Mode = Mode switch { "survol" => "hover", "clic" => "click", "ouvert" => "open", "click" or "open" => Mode, _ => "hover" };
+            HourPulse = HourPulse switch { "grand" => "big", "lueur" => "glow", "aucun" => "off", "glow" or "off" => HourPulse, _ => "big" };
+            if (ProcSort is not ("cpu" or "vram")) ProcSort = "ram";
+            FanPercent = Math.Clamp(FanPercent, 0, 100);
+            Scale = Math.Clamp(Scale, 0.8, 1.4);
+            if (Accent is not { Length: 7 } || Accent[0] != '#' || !int.TryParse(Accent.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out _))
+                Accent = "#4FD1FF";
         }
 
         public void Save()

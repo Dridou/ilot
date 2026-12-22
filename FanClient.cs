@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace Ilot
 {
-    /// Parle au service IlotFans (pipe local). Trois commandes seulement : GET, SET n, AUTO.
+    /// Talks to the IlotFans service (local pipe). Only three commands: GET, SET n, AUTO.
     public static class FanClient
     {
         public sealed class FanInfo { public string Name { get; set; } = ""; public int Rpm { get; set; } public bool Gpu { get; set; } }
@@ -56,7 +56,7 @@ namespace Ilot
                 }
                 return sb.ToString().Trim();
             }
-            catch { return null; } // service absent ou occupé
+            catch { return null; } // service missing or busy
             finally { One.Release(); }
         }
     }

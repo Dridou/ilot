@@ -10,7 +10,7 @@ namespace IlotFans;
 
 public sealed class FanService : BackgroundService
 {
-    // Réglages de sécurité : fixés ici, pas exposés au canal.
+    // Safety settings: fixed here, not exposed to the channel.
     private const int FloorPercent = 25;
     private const float HotC = 85, CoolC = 78;
     private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(20);
@@ -18,7 +18,7 @@ public sealed class FanService : BackgroundService
 
     private readonly object _lock = new();
     private Computer? _pc;
-    private int? _target;            // null = BIOS (automatique)
+    private int? _target;            // null = BIOS (automatic)
     private bool _hot;
     private DateTime _lastClient = DateTime.MinValue;
     private Snapshot _snap = new();
@@ -57,7 +57,7 @@ public sealed class FanService : BackgroundService
         await pipe.ContinueWith(_ => { });
     }
 
-    // ───── Mesure et application, une fois par seconde ─────
+    // ───── Measure and apply, once per second ─────
 
     private void Step()
     {
@@ -70,7 +70,7 @@ public sealed class FanService : BackgroundService
             Visit(hw, fans, controls, ref cpu, ref gpu);
         }
 
-        // Ilot ne donne plus de nouvelles : on rend la main au BIOS.
+        // Ilot has gone silent: hand control back to the BIOS.
         if (_target != null && DateTime.UtcNow - _lastClient > ClientTimeout)
         {
             _target = null;
@@ -105,7 +105,7 @@ public sealed class FanService : BackgroundService
                 case SensorType.Fan when s.Value is > 0:
                     fans.Add(new FanInfo { Name = s.Name, Rpm = (int)s.Value.Value, Gpu = isGpu });
                     break;
-                // Seuls les ventilateurs de la carte mère suivent le slider ; ceux de la carte graphique restent automatiques.
+                // Only the motherboard fans follow the slider; the graphics card fans stay automatic.
                 case SensorType.Control when s.Control != null && hw.HardwareType == HardwareType.SuperIO:
                     controls.Add(s);
                     break;
@@ -129,12 +129,14 @@ public sealed class FanService : BackgroundService
                     if (s.SensorType == SensorType.Control) s.Control?.SetDefault();
     }
 
-    // ───── Canal local, réservé au compte qui a installé le service ─────
+    // ───── Local channel, restricted to the account that installed the service ─────
 
     private static PipeSecurity Security()
     {
         var ps = new PipeSecurity();
-        var cfg = Path.Combine(AppContext.BaseDirectory, "utilisateur.txt");
+        // user.txt (written by install.ps1, next to the exe in Program Files) holds the one account allowed to talk to us.
+        var cfg = Path.Combine(AppContext.BaseDirectory, "user.txt");
+        if (!File.Exists(cfg)) cfg = Path.Combine(AppContext.BaseDirectory, "utilisateur.txt"); // early installs
         var sid = new SecurityIdentifier(File.ReadAllText(cfg).Trim());
         ps.AddAccessRule(new PipeAccessRule(sid, PipeAccessRights.ReadWrite, AccessControlType.Allow));
         ps.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -150,7 +152,7 @@ public sealed class FanService : BackgroundService
             try
             {
                 using var server = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 1,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 256, 4096, security);
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 256, 4096, security);
                 await server.WaitForConnectionAsync(stop);
 
                 var buf = new byte[32];

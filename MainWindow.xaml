@@ -42,9 +42,9 @@
         </Style>
 
 
-        <!-- ===== Styles du panneau d'options ===== -->
+        <!-- ===== Options panel styles ===== -->
 
-        <!-- Interrupteur -->
+        <!-- Switch -->
         <Style x:Key="Switch" TargetType="CheckBox">
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -83,7 +83,7 @@
             </Setter>
         </Style>
 
-        <!-- Segment (choix parmi plusieurs) -->
+        <!-- Segment (pick one of several) -->
         <Style x:Key="Seg" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource Dim}"/>
             <Setter Property="FontSize" Value="12"/>
@@ -111,7 +111,7 @@
             </Setter>
         </Style>
 
-        <!-- Pastille de couleur -->
+        <!-- Color swatch -->
         <Style x:Key="Dot" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
@@ -138,7 +138,7 @@
             </Setter>
         </Style>
 
-        <!-- Bouton texte du bas -->
+        <!-- Bottom text button -->
         <Style x:Key="FootBtn" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource Dim}"/>
             <Setter Property="FontSize" Value="12"/>
@@ -161,7 +161,7 @@
             </Setter>
         </Style>
 
-        <!-- Slider des ventilateurs : piste fine, partie remplie à l'accent, gros bouton rond -->
+        <!-- Fan slider: thin track, filled part in the accent color, big round thumb -->
         <Style x:Key="SlimRepeat" TargetType="RepeatButton">
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="IsTabStop" Value="False"/>
@@ -215,7 +215,7 @@
     </Window.Resources>
 
     <Grid>
-        <!-- L'îlot : la seule partie visible (le reste de la fenêtre laisse passer les clics) -->
+        <!-- The island: the only visible part (the rest of the window lets clicks through) -->
         <Border x:Name="Island" HorizontalAlignment="Center" VerticalAlignment="Top"
                 Width="190" Height="32" Background="#FF050505" CornerRadius="0,0,16,16"
                 BorderThickness="1,0,1,1"
@@ -256,7 +256,7 @@
                             </Border.Background>
                         </Border>
                     </Grid>
-                    <!-- CPU / RAM / VRAM dans la barre -->
+                    <!-- CPU / RAM / VRAM in the bar -->
                     <StackPanel x:Name="CompactStats" Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="CPU" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}" VerticalAlignment="Center"/>
                         <TextBlock x:Name="CompactCpu" Text="0%" FontSize="12" FontWeight="SemiBold" Margin="4,0,10,0" VerticalAlignment="Center"/>
@@ -283,7 +283,7 @@
                     <TextBlock x:Name="HudText" Grid.Column="2" Text="50" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 
-                <!-- ===== Étendu : heure + stats en grand, musique en petit ===== -->
+                <!-- ===== Expanded: time + stats large, music small ===== -->
                 <Grid x:Name="ExpandedLayer" Margin="22,14,30,18" Opacity="0" IsHitTestVisible="False" Visibility="Collapsed" VerticalAlignment="Top">
                   <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
@@ -294,7 +294,7 @@
                       <RowDefinition Height="Auto"/>
                       <RowDefinition Height="Auto"/>
                   </Grid.RowDefinitions>
-                  <!-- Séparateurs, visibles seulement en grand -->
+                  <!-- Separators, visible only in large -->
                   <Rectangle x:Name="BigDividerH" Grid.Row="1" Grid.ColumnSpan="2" Height="1" Fill="#1FFFFFFF" Margin="0,16" Visibility="Collapsed"/>
                   <Rectangle x:Name="BigDividerV" Grid.Row="2" Grid.Column="1" Width="1" Fill="#1FFFFFFF" HorizontalAlignment="Left" Margin="-18,2,0,2" Visibility="Collapsed"/>
                   <Grid x:Name="Page1" Grid.ColumnSpan="2">
@@ -306,17 +306,17 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Heure, date -->
+                    <!-- Time, date -->
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Margin="0,-4,0,0">
                             <Run x:Name="BigTime" Text="00:00" FontSize="36" FontWeight="Light"/><Run x:Name="BigSec" Text=":00" FontSize="16" Foreground="{StaticResource Dim}"/>
                         </TextBlock>
-                        <TextBlock x:Name="DateText" Text="lundi 21 déc." FontSize="13" Foreground="{StaticResource Dim}"/>
+                        <TextBlock x:Name="DateText" Text="Monday, Dec 21" FontSize="13" Foreground="{StaticResource Dim}"/>
                     </StackPanel>
 
                     <Rectangle Grid.Column="1" Width="1" Fill="#1FFFFFFF" Margin="16,6"/>
 
-                    <!-- Jauges CPU / RAM / VRAM -->
+                    <!-- CPU / RAM / VRAM gauges -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,2,0,0">
                         <StackPanel Width="70">
                             <Grid Width="66" Height="66">
@@ -351,7 +351,7 @@
 
                     <Rectangle x:Name="MusicSep" Grid.Column="3" Width="1" Fill="#1FFFFFFF" Margin="18,6,14,6"/>
 
-                    <!-- Musique, en petit -->
+                    <!-- Music, small -->
                     <Grid x:Name="MusicCol" Grid.Column="4" Width="150" VerticalAlignment="Center">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -374,19 +374,19 @@
                                 </Grid>
                             </Border>
                             <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="TitleText" Text="Rien en lecture" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TitleText" Text="Nothing playing" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock x:Name="ArtistText" Text="—" FontSize="11" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Grid>
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="2,6,0,0">
-                            <Button Style="{StaticResource IconBtn}" Content="&#xE892;" Click="Prev_Click" ToolTip="Précédent"/>
-                            <Button Style="{StaticResource IconBtn}" x:Name="PlayBtn" Content="&#xE768;" FontSize="13" Click="Play_Click" ToolTip="Lecture / pause"/>
-                            <Button Style="{StaticResource IconBtn}" Content="&#xE893;" Click="Next_Click" ToolTip="Suivant"/>
+                            <Button Style="{StaticResource IconBtn}" Content="&#xE892;" Click="Prev_Click" ToolTip="Previous"/>
+                            <Button Style="{StaticResource IconBtn}" x:Name="PlayBtn" Content="&#xE768;" FontSize="13" Click="Play_Click" ToolTip="Play / pause"/>
+                            <Button Style="{StaticResource IconBtn}" Content="&#xE893;" Click="Next_Click" ToolTip="Next"/>
                         </StackPanel>
                     </Grid>
                   </Grid>
 
-                  <!-- Page 2 : les programmes qui prennent le plus -->
+                  <!-- Page 2: the programs using the most -->
                   <Grid x:Name="Page2" Grid.ColumnSpan="2" Opacity="0" Visibility="Collapsed" VerticalAlignment="Top">
                       <Grid.RowDefinitions>
                           <RowDefinition Height="Auto"/>
@@ -396,7 +396,7 @@
                       <StackPanel x:Name="ProcRows" Grid.Row="1"/>
                   </Grid>
 
-                  <!-- Page 3 : ventilateurs -->
+                  <!-- Page 3: fans -->
                   <Grid x:Name="Page3" Grid.ColumnSpan="2" Opacity="0" Visibility="Collapsed" VerticalAlignment="Top">
                       <Grid.ColumnDefinitions>
                           <ColumnDefinition x:Name="Page3Left" Width="250"/>
@@ -405,9 +405,9 @@
                       </Grid.ColumnDefinitions>
                       <StackPanel VerticalAlignment="Top">
                           <Grid>
-                              <TextBlock Text="VENTILATEURS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}"/>
+                              <TextBlock Text="FANS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}"/>
                               <Border x:Name="FanAutoBtn" HorizontalAlignment="Right" CornerRadius="7" Padding="9,2" Cursor="Hand"
-                                      Background="#14FFFFFF" MouseLeftButtonUp="FanAuto_Click" ToolTip="Rendre la main au BIOS">
+                                      Background="#14FFFFFF" MouseLeftButtonUp="FanAuto_Click" ToolTip="Hand control back to the BIOS">
                                   <TextBlock x:Name="FanAutoText" Text="Auto" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Dim}"/>
                               </Border>
                           </Grid>
@@ -423,15 +423,15 @@
                           <TextBlock x:Name="FanTemps" Text="" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}" Margin="0,0,0,6"/>
                           <UniformGrid x:Name="FanGrid" Columns="2"/>
                           <TextBlock x:Name="FanMissing" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Dim}"
-                                     Text="Le service ventilateurs n'est pas installé. Il faut lancer IlotFans\installer.ps1 en administrateur."/>
+                                     Text="The fan service is not installed. Run IlotFans\install.ps1 as administrator."/>
                       </StackPanel>
                   </Grid>
                 </Grid>
 
-                <!-- Bouton agrandir / réduire (taille moyenne <-> grande) -->
+                <!-- Grow / shrink button (medium <-> large) -->
                 <Border x:Name="SizeBtn" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,7,0"
                         Width="22" Height="22" CornerRadius="11" Background="#00FFFFFF" Cursor="Hand"
-                        Opacity="0" Visibility="Collapsed" MouseLeftButtonUp="SizeBtn_Click" ToolTip="Agrandir">
+                        Opacity="0" Visibility="Collapsed" MouseLeftButtonUp="SizeBtn_Click" ToolTip="Expand">
                     <TextBlock x:Name="SizeIcon" Text="&#xE740;" FontFamily="{StaticResource Icons}" FontSize="11"
                                Foreground="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     <Border.Style>
@@ -445,7 +445,7 @@
                     </Border.Style>
                 </Border>
 
-                <!-- Points de page (clic = changer de page ; la molette marche aussi) -->
+                <!-- Page dots (click = change page; the mouse wheel works too) -->
                 <StackPanel x:Name="PageDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                             Margin="0,0,0,3" Opacity="0" Visibility="Collapsed">
                     <Border x:Name="Dot1Hit" Width="16" Height="14" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="Dot_Click" Tag="0">
@@ -459,7 +459,7 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Pulse de l'heure pile -->
+                <!-- Hourly pulse -->
                 <Grid x:Name="PulseLayer" Height="54" VerticalAlignment="Top" Opacity="0" IsHitTestVisible="False">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Ellipse Width="8" Height="8" Fill="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,2,12,0"/>
@@ -469,7 +469,7 @@
             </Grid>
         </Border>
 
-        <!-- ===== Panneau d'options (clic droit sur l'îlot) ===== -->
+        <!-- ===== Options panel (right-click the island) ===== -->
         <Popup x:Name="OptionsPopup" PlacementTarget="{Binding ElementName=Island}" Placement="Bottom"
                AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade" VerticalOffset="8"
                Closed="Options_Closed">
@@ -484,30 +484,30 @@
                         <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" HorizontalAlignment="Right" Margin="0,0,6,0"/>
                     </Grid>
 
-                    <TextBlock Text="OUVERTURE" Style="{StaticResource Label}"/>
+                    <TextBlock Text="OPEN ON" Style="{StaticResource Label}"/>
                     <Border Background="#10FFFFFF" CornerRadius="9" Padding="3" Margin="6,0">
                         <UniformGrid Columns="3">
-                            <RadioButton x:Name="ModeHover" Style="{StaticResource Seg}" GroupName="Mode" Content="Survol" Checked="Mode_Checked"/>
-                            <RadioButton x:Name="ModeClick" Style="{StaticResource Seg}" GroupName="Mode" Content="Clic" Checked="Mode_Checked"/>
-                            <RadioButton x:Name="ModeOpen" Style="{StaticResource Seg}" GroupName="Mode" Content="Toujours" Checked="Mode_Checked"/>
+                            <RadioButton x:Name="ModeHover" Style="{StaticResource Seg}" GroupName="Mode" Content="Hover" Checked="Mode_Checked"/>
+                            <RadioButton x:Name="ModeClick" Style="{StaticResource Seg}" GroupName="Mode" Content="Click" Checked="Mode_Checked"/>
+                            <RadioButton x:Name="ModeOpen" Style="{StaticResource Seg}" GroupName="Mode" Content="Always" Checked="Mode_Checked"/>
                         </UniformGrid>
                     </Border>
 
-                    <TextBlock Text="AFFICHAGE" Style="{StaticResource Label}"/>
-                    <CheckBox x:Name="OptStats" Style="{StaticResource Switch}" Tag="&#xE9D9;" Content="CPU / RAM / VRAM dans la barre" Click="Option_Click"/>
-                    <CheckBox x:Name="OptMusic" Style="{StaticResource Switch}" Tag="&#xE8D6;" Content="Musique" Click="Option_Click"/>
-                    <CheckBox x:Name="OptFullscreen" Style="{StaticResource Switch}" Tag="&#xE740;" Content="Cacher en plein écran" Click="Option_Click"/>
+                    <TextBlock Text="DISPLAY" Style="{StaticResource Label}"/>
+                    <CheckBox x:Name="OptStats" Style="{StaticResource Switch}" Tag="&#xE9D9;" Content="CPU / RAM / VRAM in the bar" Click="Option_Click"/>
+                    <CheckBox x:Name="OptMusic" Style="{StaticResource Switch}" Tag="&#xE8D6;" Content="Music" Click="Option_Click"/>
+                    <CheckBox x:Name="OptFullscreen" Style="{StaticResource Switch}" Tag="&#xE740;" Content="Hide in fullscreen" Click="Option_Click"/>
 
-                    <TextBlock Text="PULSE À CHAQUE HEURE" Style="{StaticResource Label}"/>
+                    <TextBlock Text="HOURLY PULSE" Style="{StaticResource Label}"/>
                     <Border Background="#10FFFFFF" CornerRadius="9" Padding="3" Margin="6,0">
                         <UniformGrid Columns="3">
-                            <RadioButton x:Name="PulseBig" Style="{StaticResource Seg}" GroupName="Pulse" Content="Grand" Checked="Pulse_Checked"/>
-                            <RadioButton x:Name="PulseGlow" Style="{StaticResource Seg}" GroupName="Pulse" Content="Lueur" Checked="Pulse_Checked"/>
-                            <RadioButton x:Name="PulseOff" Style="{StaticResource Seg}" GroupName="Pulse" Content="Aucun" Checked="Pulse_Checked"/>
+                            <RadioButton x:Name="PulseBig" Style="{StaticResource Seg}" GroupName="Pulse" Content="Big" Checked="Pulse_Checked"/>
+                            <RadioButton x:Name="PulseGlow" Style="{StaticResource Seg}" GroupName="Pulse" Content="Glow" Checked="Pulse_Checked"/>
+                            <RadioButton x:Name="PulseOff" Style="{StaticResource Seg}" GroupName="Pulse" Content="Off" Checked="Pulse_Checked"/>
                         </UniformGrid>
                     </Border>
 
-                    <TextBlock Text="PROGRAMMES TRIÉS PAR" Style="{StaticResource Label}"/>
+                    <TextBlock Text="SORT APPS BY" Style="{StaticResource Label}"/>
                     <Border Background="#10FFFFFF" CornerRadius="9" Padding="3" Margin="6,0">
                         <UniformGrid Columns="3">
                             <RadioButton x:Name="SortRam" Style="{StaticResource Seg}" GroupName="Sort" Content="RAM" Checked="Sort_Checked"/>
@@ -516,30 +516,30 @@
                         </UniformGrid>
                     </Border>
 
-                    <TextBlock Text="TAILLE" Style="{StaticResource Label}"/>
+                    <TextBlock Text="SIZE" Style="{StaticResource Label}"/>
                     <Border Background="#10FFFFFF" CornerRadius="9" Padding="3" Margin="6,0">
                         <UniformGrid Columns="3">
-                            <RadioButton x:Name="SizeS" Style="{StaticResource Seg}" GroupName="Size" Content="Petit" Checked="Size_Checked"/>
+                            <RadioButton x:Name="SizeS" Style="{StaticResource Seg}" GroupName="Size" Content="Small" Checked="Size_Checked"/>
                             <RadioButton x:Name="SizeM" Style="{StaticResource Seg}" GroupName="Size" Content="Normal" Checked="Size_Checked"/>
-                            <RadioButton x:Name="SizeL" Style="{StaticResource Seg}" GroupName="Size" Content="Grand" Checked="Size_Checked"/>
+                            <RadioButton x:Name="SizeL" Style="{StaticResource Seg}" GroupName="Size" Content="Large" Checked="Size_Checked"/>
                         </UniformGrid>
                     </Border>
 
-                    <TextBlock Text="COULEUR" Style="{StaticResource Label}"/>
+                    <TextBlock Text="COLOR" Style="{StaticResource Label}"/>
                     <StackPanel x:Name="AccentDots" Orientation="Horizontal" Margin="10,0,0,0">
                         <RadioButton Style="{StaticResource Dot}" Background="#4FD1FF" Tag="#4FD1FF" Checked="Accent_Checked" ToolTip="Cyan"/>
-                        <RadioButton Style="{StaticResource Dot}" Background="#A78BFA" Tag="#A78BFA" Checked="Accent_Checked" ToolTip="Violet"/>
-                        <RadioButton Style="{StaticResource Dot}" Background="#4ADE80" Tag="#4ADE80" Checked="Accent_Checked" ToolTip="Vert"/>
-                        <RadioButton Style="{StaticResource Dot}" Background="#FBBF24" Tag="#FBBF24" Checked="Accent_Checked" ToolTip="Ambre"/>
-                        <RadioButton Style="{StaticResource Dot}" Background="#FB7185" Tag="#FB7185" Checked="Accent_Checked" ToolTip="Rose"/>
-                        <RadioButton Style="{StaticResource Dot}" Background="#F5F5F5" Tag="#F5F5F5" Checked="Accent_Checked" ToolTip="Blanc"/>
+                        <RadioButton Style="{StaticResource Dot}" Background="#A78BFA" Tag="#A78BFA" Checked="Accent_Checked" ToolTip="Purple"/>
+                        <RadioButton Style="{StaticResource Dot}" Background="#4ADE80" Tag="#4ADE80" Checked="Accent_Checked" ToolTip="Green"/>
+                        <RadioButton Style="{StaticResource Dot}" Background="#FBBF24" Tag="#FBBF24" Checked="Accent_Checked" ToolTip="Amber"/>
+                        <RadioButton Style="{StaticResource Dot}" Background="#FB7185" Tag="#FB7185" Checked="Accent_Checked" ToolTip="Pink"/>
+                        <RadioButton Style="{StaticResource Dot}" Background="#F5F5F5" Tag="#F5F5F5" Checked="Accent_Checked" ToolTip="White"/>
                     </StackPanel>
 
                     <Rectangle Height="1" Fill="#18FFFFFF" Margin="8,14,8,4"/>
-                    <CheckBox x:Name="OptStartup" Style="{StaticResource Switch}" Tag="&#xE7E8;" Content="Lancer au démarrage" Click="Option_Click"/>
+                    <CheckBox x:Name="OptStartup" Style="{StaticResource Switch}" Tag="&#xE7E8;" Content="Start with Windows" Click="Option_Click"/>
                     <UniformGrid Columns="2" Margin="6,8,6,0">
-                        <Button Style="{StaticResource FootBtn}" Content="Masquer" Click="HideBtn_Click"/>
-                        <Button Style="{StaticResource FootBtn}" Content="Quitter" Click="QuitBtn_Click"/>
+                        <Button Style="{StaticResource FootBtn}" Content="Hide" Click="HideBtn_Click"/>
+                        <Button Style="{StaticResource FootBtn}" Content="Quit" Click="QuitBtn_Click"/>
                     </UniformGrid>
                 </StackPanel>
             </Border>

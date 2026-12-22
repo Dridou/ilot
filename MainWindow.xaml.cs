@@ -28,7 +28,7 @@ namespace Ilot
 {
     public partial class MainWindow : Window
     {
-        // Tailles de l'îlot (en pixels WPF, avant l'échelle)
+        // Island sizes (in WPF pixels, before scaling)
         private const double CompactH = 32, HudW = 270;
         private const double ExpandedWMusic = 646, ExpandedWNoMusic = 464, ExpandedH = 144;
         private const double BigW = 1000, BigH = 290;
@@ -48,7 +48,7 @@ namespace Ilot
         private readonly DispatcherTimer _pulseTimer = new() { Interval = TimeSpan.FromSeconds(2.8) };
         private readonly DispatcherTimer _procKick = new() { Interval = TimeSpan.FromMilliseconds(700) };
 
-        // Page de l'îlot ouvert : 0 = heure + jauges, 1 = programmes
+        // Page of the open island: 0 = time + gauges, 1 = programs
         private int _page;
         private bool _pulse;
         private int _lastHour = -1;
@@ -64,7 +64,7 @@ namespace Ilot
         private readonly Settings _s;
         private bool _loadingOptions;
 
-        // Musique
+        // Music
         private GlobalSystemMediaTransportControlsSessionManager? _media;
         private GlobalSystemMediaTransportControlsSession? _session;
         private bool _hasCover;
@@ -73,7 +73,8 @@ namespace Ilot
         private MMDeviceEnumerator? _audioEnum;
         private MMDevice? _speaker;
 
-        private static readonly CultureInfo Fr = new("fr-FR");
+        /// Dates and numbers follow the Windows language.
+        private static CultureInfo Fr => CultureInfo.CurrentCulture;
         private readonly bool _preview;
 
         public MainWindow(bool preview = false)
@@ -84,8 +85,8 @@ namespace Ilot
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
             Top = 0;
 
-            _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); if (Island.IsMouseOver && _s.Mode == "survol") SetExpanded(true); };
-            _leaveTimer.Tick += (_, _) => { _leaveTimer.Stop(); if (!Island.IsMouseOver && !_optionsOpen && _s.Mode != "ouvert") SetExpanded(false); };
+            _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); if (Island.IsMouseOver && _s.Mode == "hover") SetExpanded(true); };
+            _leaveTimer.Tick += (_, _) => { _leaveTimer.Stop(); if (!Island.IsMouseOver && !_optionsOpen && _s.Mode != "open") SetExpanded(false); };
             _hudTimer.Tick += (_, _) => { _hudTimer.Stop(); _hud = false; UpdateLayers(); };
             _tick.Tick += (_, _) => OnTick();
             _pulseTimer.Tick += (_, _) => { _pulseTimer.Stop(); _pulse = false; UpdateLayers(); };
@@ -114,33 +115,33 @@ namespace Ilot
             HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
         }
 
-        // Un clic sur l'îlot ne vole jamais le focus de la fenêtre où tu travailles.
+        // Clicking the island never steals focus from the window you're working in.
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
         {
             if (msg == Native.WM_MOUSEACTIVATE) { handled = true; return new IntPtr(Native.MA_NOACTIVATE); }
             return IntPtr.Zero;
         }
 
-        // ───────────── Réglages ─────────────
+        // ───────────── Settings ─────────────
 
         private void ApplySettings()
         {
-            // Couleur d'accent
+            // Accent color
             var c = (Color)ColorConverter.ConvertFromString(_s.Accent);
             Resources["Accent"] = new SolidColorBrush(c);
             Glow.Color = c;
             Island.BorderBrush = new SolidColorBrush(Color.FromArgb(0x1A, c.R, c.G, c.B));
 
-            // Taille
+            // Size
             IslandScale.ScaleX = IslandScale.ScaleY = _s.Scale;
 
-            // Contenu
+            // Content
             CompactStats.Visibility = _s.CompactStats ? Visibility.Visible : Visibility.Collapsed;
             MusicCol.Visibility = MusicSep.Visibility = _s.Music ? Visibility.Visible : Visibility.Collapsed;
             UpdateMusicCompact();
 
             ApplyLayout();
-            if (_s.Mode == "ouvert") _expanded = true;
+            if (_s.Mode == "open") _expanded = true;
             else if (_expanded && !_preview && !Island.IsMouseOver && !_optionsOpen) _expanded = false;
 
             OnTick();
@@ -152,13 +153,13 @@ namespace Ilot
         private void LoadOptionsIntoPanel()
         {
             _loadingOptions = true;
-            ModeHover.IsChecked = _s.Mode == "survol";
-            ModeClick.IsChecked = _s.Mode == "clic";
-            ModeOpen.IsChecked = _s.Mode == "ouvert";
+            ModeHover.IsChecked = _s.Mode == "hover";
+            ModeClick.IsChecked = _s.Mode == "click";
+            ModeOpen.IsChecked = _s.Mode == "open";
             OptStats.IsChecked = _s.CompactStats;
-            PulseBig.IsChecked = _s.HourPulse == "grand";
-            PulseGlow.IsChecked = _s.HourPulse == "lueur";
-            PulseOff.IsChecked = _s.HourPulse == "aucun";
+            PulseBig.IsChecked = _s.HourPulse == "big";
+            PulseGlow.IsChecked = _s.HourPulse == "glow";
+            PulseOff.IsChecked = _s.HourPulse == "off";
             SortRam.IsChecked = _s.ProcSort != "cpu" && _s.ProcSort != "vram";
             SortCpu.IsChecked = _s.ProcSort == "cpu";
             SortVram.IsChecked = _s.ProcSort == "vram";
@@ -183,7 +184,7 @@ namespace Ilot
         private void Mode_Checked(object sender, RoutedEventArgs e)
         {
             if (_loadingOptions) return;
-            _s.Mode = sender == ModeOpen ? "ouvert" : sender == ModeClick ? "clic" : "survol";
+            _s.Mode = sender == ModeOpen ? "open" : sender == ModeClick ? "click" : "hover";
             Commit();
         }
 
@@ -213,9 +214,9 @@ namespace Ilot
         private void Pulse_Checked(object sender, RoutedEventArgs e)
         {
             if (_loadingOptions) return;
-            _s.HourPulse = sender == PulseBig ? "grand" : sender == PulseGlow ? "lueur" : "aucun";
+            _s.HourPulse = sender == PulseBig ? "big" : sender == PulseGlow ? "glow" : "off";
             Commit();
-            if (_s.HourPulse != "aucun") HourPulse(DateTime.Now, force: true); // petit essai pour voir le style choisi
+            if (_s.HourPulse != "off") HourPulse(DateTime.Now, force: true); // short test to preview the chosen style
         }
 
         private void Sort_Checked(object sender, RoutedEventArgs e)
@@ -242,7 +243,7 @@ namespace Ilot
         private void Options_Closed(object? sender, EventArgs e)
         {
             _optionsOpen = false;
-            if (!Island.IsMouseOver && _s.Mode != "ouvert") _leaveTimer.Start();
+            if (!Island.IsMouseOver && _s.Mode != "open") _leaveTimer.Start();
         }
 
         private void HideBtn_Click(object sender, RoutedEventArgs e)
@@ -257,10 +258,10 @@ namespace Ilot
         {
             _userHidden = hidden;
             if (hidden) Hide(); else Show();
-            if (_trayToggle != null) _trayToggle.Text = hidden ? "Afficher l'îlot" : "Masquer l'îlot";
+            if (_trayToggle != null) _trayToggle.Text = hidden ? "Show Ilot" : "Hide Ilot";
         }
 
-        // ───────────── Animation à ressort ─────────────
+        // ───────────── Spring animation ─────────────
 
         private double CompactWidth()
         {
@@ -296,7 +297,7 @@ namespace Ilot
             double r = Math.Min(26, Math.Max(14, h / 2.2));
             Island.CornerRadius = new CornerRadius(0, 0, r, r);
 
-            // On arrête la boucle au repos : zéro CPU quand rien ne bouge.
+            // Stop the loop at rest: zero CPU when nothing moves.
             if (_w.AtRest && _h.AtRest)
             {
                 CompositionTarget.Rendering -= OnFrame;
@@ -304,24 +305,24 @@ namespace Ilot
             }
         }
 
-        // ───────────── États : compact / HUD / étendu ─────────────
+        // ───────────── States: compact / HUD / expanded ─────────────
 
         private void Island_MouseEnter(object sender, MouseEventArgs e)
         {
             _leaveTimer.Stop();
-            if (!_expanded && _s.Mode == "survol") _hoverTimer.Start();
+            if (!_expanded && _s.Mode == "hover") _hoverTimer.Start();
         }
 
         private void Island_MouseLeave(object sender, MouseEventArgs e)
         {
             _hoverTimer.Stop();
-            if (_expanded && _s.Mode != "ouvert") _leaveTimer.Start();
+            if (_expanded && _s.Mode != "open") _leaveTimer.Start();
         }
 
         private void Island_LeftClick(object sender, MouseButtonEventArgs e)
         {
-            if (_s.Mode == "clic") SetExpanded(!_expanded);
-            else if (_expanded && !_s.Big && _page != 2) SetPage((_page + 1) % 3); // page ventilateurs : le clic sert au slider
+            if (_s.Mode == "click") SetExpanded(!_expanded);
+            else if (_expanded && !_s.Big && _page != 2) SetPage((_page + 1) % 3); // fans page: the click is for the slider
         }
 
         private void Island_Wheel(object sender, MouseWheelEventArgs e)
@@ -346,7 +347,7 @@ namespace Ilot
             ShowPage();
         }
 
-        // ───────────── Taille grande : les 3 pages sur un seul écran ─────────────
+        // ───────────── Large size: all 3 pages on one screen ─────────────
 
         private void SizeBtn_Click(object sender, MouseButtonEventArgs e)
         {
@@ -361,7 +362,7 @@ namespace Ilot
         {
             bool big = _s.Big;
             SizeIcon.Text = big ? "\uE73F" : "\uE740";
-            SizeBtn.ToolTip = big ? "Réduire" : "Agrandir";
+            SizeBtn.ToolTip = big ? "Collapse" : "Expand";
             BigDividerH.Visibility = BigDividerV.Visibility = big ? Visibility.Visible : Visibility.Collapsed;
 
             Page1.HorizontalAlignment = big ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
@@ -411,7 +412,7 @@ namespace Ilot
             }
         }
 
-        // ───────────── Page Ventilateurs (via le service IlotFans) ─────────────
+        // ───────────── Fans page (via the IlotFans service) ─────────────
 
         private readonly DispatcherTimer _fanSend = new() { Interval = TimeSpan.FromMilliseconds(220) };
         private bool _fanLoading;
@@ -424,7 +425,7 @@ namespace Ilot
             _s.FanPercent = (int)Math.Round(FanSlider.Value);
             ShowFanState();
             _fanSend.Stop();
-            _fanSend.Start(); // on envoie quand le geste se calme
+            _fanSend.Start(); // send once the gesture settles
         }
 
         private void FanSlider_Release(object sender, MouseButtonEventArgs e) => e.Handled = true;
@@ -464,13 +465,13 @@ namespace Ilot
                 int mobo = 0, gpu = 0;
                 foreach (var f in snap.Fans)
                 {
-                    string name = f.Gpu ? "GPU " + (++gpu) : FrenchFan(f.Name, ++mobo);
+                    string name = f.Gpu ? "GPU " + (++gpu) : FanLabel(f.Name, ++mobo);
                     var cell = new Grid { Margin = new Thickness(0, 0, 14, 4) };
                     cell.ColumnDefinitions.Add(new ColumnDefinition());
                     cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     var n = new TextBlock { Text = name, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
                     n.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
-                    var v = new TextBlock { Text = f.Rpm.ToString("N0", Fr) + " tr/min", FontSize = 11.5, FontWeight = FontWeights.SemiBold };
+                    var v = new TextBlock { Text = f.Rpm.ToString("N0", Fr) + " rpm", FontSize = 11.5, FontWeight = FontWeights.SemiBold };
                     Grid.SetColumn(v, 1);
                     cell.Children.Add(n);
                     cell.Children.Add(v);
@@ -480,12 +481,12 @@ namespace Ilot
             ShowFanState();
         }
 
-        private static string FrenchFan(string n, int i) =>
-            n.StartsWith("CPU Optional") ? "Processeur 2" : n.StartsWith("CPU") ? "Processeur"
-            : n.StartsWith("Pump") ? "Pompe" : n.StartsWith("System Fan") ? "Boîtier" + n.Substring(10).Replace("#", "")
-            : "Ventilateur " + i;
+        private static string FanLabel(string n, int i) =>
+            n.StartsWith("CPU Optional") ? "CPU 2" : n.StartsWith("CPU") ? "CPU"
+            : n.StartsWith("Pump") ? "Pump" : n.StartsWith("System Fan") ? "Case" + n.Substring(10).Replace("#", "")
+            : "Fan " + i;
 
-        /// Données d'exemple pour le mode --apercu.
+        /// Sample data for --preview mode.
         private static FanClient.Snapshot FakeFans() => new()
         {
             Cpu = 54, Gpu = 41, Target = 60, Applied = 60, Floor = 25,
@@ -507,10 +508,10 @@ namespace Ilot
             FanAutoText.SetResourceReference(TextBlock.ForegroundProperty, _s.FanManual ? "Dim" : "Ink");
             var snap = _fanSnap;
             if (snap == null) FanStateText.Text = "";
-            else if (snap.Hot) FanStateText.Text = "Trop chaud : 100 % par sécurité";
-            else if (!_s.FanManual) FanStateText.Text = "Réglé par le BIOS";
-            else if (_s.FanPercent < snap.Floor) FanStateText.Text = "Appliqué : " + snap.Floor + " % (minimum de sécurité)";
-            else FanStateText.Text = "Ventilateurs de la carte mère";
+            else if (snap.Hot) FanStateText.Text = "Too hot: 100 % for safety";
+            else if (!_s.FanManual) FanStateText.Text = "Controlled by the BIOS";
+            else if (_s.FanPercent < snap.Floor) FanStateText.Text = "Applied: " + snap.Floor + " % (safety minimum)";
+            else FanStateText.Text = "Motherboard fans";
         }
 
         private void SetExpanded(bool on)
@@ -560,15 +561,15 @@ namespace Ilot
             el.BeginAnimation(OpacityProperty, a);
         }
 
-        // ───────────── Horloge, système, plein écran ─────────────
+        // ───────────── Clock, system, fullscreen ─────────────
 
         private int _seconds;
         private void OnTick()
         {
             var now = DateTime.Now;
             string hm = now.ToString("HH:mm", Fr);
-            CompactTime.Text = hm;                       // barre : heure seule
-            BigTime.Text = hm;                           // ouvert : avec les secondes
+            CompactTime.Text = hm;                       // bar: time only
+            BigTime.Text = hm;                           // open: with seconds
             BigSec.Text = now.ToString(":ss", Fr);
             DateText.Text = now.ToString("dddd d MMMM", Fr);
 
@@ -578,15 +579,15 @@ namespace Ilot
                 if (_expanded && (_page == 1 || _s.Big)) RefreshProcs();
                 if (_expanded && (_page == 2 || _s.Big)) _ = RefreshFansAsync();
             }
-            // Le service rend la main au BIOS sans nouvelles d'Ilot : on lui rappelle le réglage.
+            // The service hands control back to the BIOS if it hears nothing from Ilot: remind it of the setting.
             if (!_preview && _s.FanManual && _seconds % 5 == 0) _ = FanClient.SetAsync(_s.FanPercent);
 
-            // Pulse à chaque heure pile.
+            // Pulse on the hour.
             if (_lastHour >= 0 && now.Hour != _lastHour) HourPulse(now);
             _lastHour = now.Hour;
 
             if (_preview) return;
-            // Cache l'îlot pendant un jeu / une vidéo plein écran (si l'option est active).
+            // Hide the island during a fullscreen game / video (if the option is on).
             if (!_userHidden)
             {
                 bool full = _s.HideFullscreen && Native.FullscreenAppRunning();
@@ -603,7 +604,7 @@ namespace Ilot
 
             CpuText.Text = cpu + "%";
             RamText.Text = ram + "%";
-            RamLabel.Text = total > 0 ? used.ToString("0.0", Fr) + " / " + total.ToString("0", Fr) + " Go" : "";
+            RamLabel.Text = total > 0 ? used.ToString("0.0", Fr) + " / " + total.ToString("0", Fr) + " GB" : "";
             CpuArc.Data = Arc(cpu / 100.0);
             RamArc.Data = Arc(ram / 100.0);
 
@@ -613,10 +614,10 @@ namespace Ilot
                 var (vUsed, vTotal) = Native.VramGb();
                 vram = vTotal > 0 ? (int)Math.Round(100 * vUsed / vTotal) : 0;
                 VramText.Text = vTotal > 0 ? vram + "%" : "—";
-                VramLabel.Text = vTotal > 0 ? vUsed.ToString("0.0", Fr) + " / " + vTotal.ToString("0", Fr) + " Go" : "";
+                VramLabel.Text = vTotal > 0 ? vUsed.ToString("0.0", Fr) + " / " + vTotal.ToString("0", Fr) + " GB" : "";
                 VramArc.Data = Arc(vram / 100.0);
             }
-            // Rouge doux quand ça chauffe.
+            // Soft red when it gets hot.
             var hot = new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B));
             CpuArc.Stroke = cpu >= 85 ? hot : (Brush)Resources["Accent"];
             RamArc.Stroke = ram >= 90 ? hot : (Brush)Resources["Accent"];
@@ -629,13 +630,13 @@ namespace Ilot
             if (!_expanded && !_hud && oldCompact != CompactCpu.Text + CompactRam.Text + CompactVram.Text) Retarget();
         }
 
-        // ───────────── Pulse de l'heure pile ─────────────
+        // ───────────── Hourly pulse ─────────────
 
         private void HourPulse(DateTime t, bool force = false)
         {
-            if (_s.HourPulse == "aucun" || !IsVisible || (_expanded && !force)) return;
+            if (_s.HourPulse == "off" || !IsVisible || (_expanded && !force)) return;
 
-            // Vague de lumière (les deux styles)
+            // Light wave (both styles)
             var glow = new DoubleAnimation(0.18, 0.95, TimeSpan.FromMilliseconds(420))
             { AutoReverse = true, RepeatBehavior = new RepeatBehavior(3), FillBehavior = FillBehavior.Stop,
               EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
@@ -644,7 +645,7 @@ namespace Ilot
             Glow.BeginAnimation(DropShadowEffect.OpacityProperty, glow);
             Glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, blur);
 
-            if (_s.HourPulse == "grand" && !_expanded)
+            if (_s.HourPulse == "big" && !_expanded)
             {
                 PulseText.Text = t.ToString("HH:00", Fr);
                 _pulse = true;
@@ -654,7 +655,7 @@ namespace Ilot
             }
         }
 
-        // ───────────── Page Programmes ─────────────
+        // ───────────── Programs page ─────────────
 
         private sealed class ProcRowUi
         {
@@ -686,7 +687,7 @@ namespace Ilot
             return t;
         }
 
-        /// Une barre + sa valeur ; la barre est faite de deux colonnes « étoile » (plein / vide).
+        /// A bar + its value; the bar is made of two "star" columns (filled / empty).
         private Grid Meter(int col, out ColumnDefinition on, out ColumnDefinition off, out TextBlock text)
         {
             var cell = new Grid();
@@ -714,7 +715,7 @@ namespace Ilot
         private void BuildProcRows()
         {
             var hdr = RowGrid();
-            hdr.Children.Add(Small("PROGRAMMES", 1));
+            hdr.Children.Add(Small("APPS", 1));
             _hdrCpu = Small("CPU", 2);
             _hdrRam = Small("RAM", 4);
             hdr.Children.Add(_hdrCpu);
@@ -762,7 +763,7 @@ namespace Ilot
             if (_hdrVram != null) _hdrVram.Text = sort == "vram" ? "VRAM ▾" : "VRAM";
 
             List<ProcRow> list;
-            try { list = _procs.Sample(sort, _rows.Count); } catch { return; }
+            try { list = _preview ? FakeProcs(sort) : _procs.Sample(sort, _rows.Count); } catch { return; }
             double maxVram = Math.Max(0.1, list.Count > 0 ? list.Max(r => r.VramGb) : 0);
             double maxCpu = Math.Max(5, list.Count > 0 ? list.Max(r => r.Cpu) : 0);
             double maxRam = Math.Max(0.1, list.Count > 0 ? list.Max(r => r.RamGb) : 0);
@@ -792,10 +793,27 @@ namespace Ilot
             }
         }
 
-        private static string Size(double gb) =>
-            gb >= 1 ? gb.ToString("0.0", Fr) + " Go" : (gb * 1024).ToString("0", Fr) + " Mo";
+        /// Sample rows for --preview, so screenshots show no real process list.
+        private static List<ProcRow> FakeProcs(string sort)
+        {
+            var l = new List<ProcRow>
+            {
+                new("Browser", 24, 3.1, 3.4, 0.42, null), new("Code editor", 9, 1.2, 2.1, 0.18, null),
+                new("Game", 1, 12.5, 2.6, 3.9, null), new("Chat app", 6, 0.4, 0.9, 0.21, null),
+                new("Music player", 3, 0.2, 0.4, 0.05, null),
+            };
+            return sort switch
+            {
+                "cpu" => l.OrderByDescending(r => r.Cpu).ToList(),
+                "vram" => l.OrderByDescending(r => r.VramGb).ToList(),
+                _ => l.OrderByDescending(r => r.RamGb).ToList(),
+            };
+        }
 
-        /// Arc de cercle qui part du haut, dans le sens des aiguilles, pour une jauge ronde.
+        private static string Size(double gb) =>
+            gb >= 1 ? gb.ToString("0.0", Fr) + " GB" : (gb * 1024).ToString("0", Fr) + " MB";
+
+        /// Arc starting at the top, clockwise, for a round gauge.
         private static Geometry Arc(double pct)
         {
             pct = Math.Clamp(pct, 0.001, 0.9999);
@@ -810,7 +828,7 @@ namespace Ilot
             return g;
         }
 
-        // ───────────── Musique (API média de Windows) ─────────────
+        // ───────────── Music (Windows media API) ─────────────
 
         private async Task InitMediaAsync()
         {
@@ -820,7 +838,7 @@ namespace Ilot
                 _media.CurrentSessionChanged += (_, _) => Dispatcher.InvokeAsync(BindSession);
                 BindSession();
             }
-            catch { /* pas d'API média : l'îlot marche quand même */ }
+            catch { /* no media API: the island still works */ }
         }
 
         private void BindSession()
@@ -870,7 +888,7 @@ namespace Ilot
                     bmp.Freeze();
                     cover = bmp;
                 }
-                if (s != _session) return; // la session a changé entre-temps
+                if (s != _session) return; // the session changed in the meantime
                 ShowMedia(props?.Title, props?.Artist, playing, cover);
             }
             catch { }
@@ -893,7 +911,7 @@ namespace Ilot
             if (_playing != wasPlaying) Retarget();
         }
 
-        /// Petite pochette dans la barre, seulement si la musique est activée.
+        /// Small cover art in the bar, only if music is enabled.
         private void UpdateMusicCompact()
         {
             bool show = _s.Music && _playing;
@@ -934,21 +952,21 @@ namespace Ilot
             UpdateLayers();
         }
 
-        // ───────────── Icône dans la zone de notification ─────────────
+        // ───────────── Notification area icon ─────────────
 
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         private void CreateTray()
         {
             var menu = new Forms.ContextMenuStrip();
-            _trayToggle = new Forms.ToolStripMenuItem("Masquer l'îlot");
+            _trayToggle = new Forms.ToolStripMenuItem("Hide Ilot");
             _trayToggle.Click += (_, _) => SetUserHidden(!_userHidden);
             menu.Items.Add(_trayToggle);
             menu.Items.Add("Options…", null, (_, _) => { if (_userHidden) SetUserHidden(false); OpenOptions(); });
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("Quitter", null, (_, _) => Close());
+            menu.Items.Add("Quit", null, (_, _) => Close());
 
-            _tray = new Forms.NotifyIcon { Icon = MakeTrayIcon(), Text = "Ilot (clic droit sur l'îlot = options)", ContextMenuStrip = menu, Visible = true };
+            _tray = new Forms.NotifyIcon { Icon = MakeTrayIcon(), Text = "Ilot (right-click the island for options)", ContextMenuStrip = menu, Visible = true };
         }
 
         private static Drawing.Icon MakeTrayIcon()
@@ -979,14 +997,14 @@ namespace Ilot
             else k.DeleteValue("Ilot", false);
         }
 
-        // ───────────── Mode aperçu : rend les états en PNG ─────────────
+        // ───────────── Preview mode: renders the states to PNG ─────────────
 
         public async Task RenderPreviewAsync(string dir)
         {
             Directory.CreateDirectory(dir);
             await Task.Delay(400);
             RefreshStats(); await Task.Delay(1000); RefreshStats();
-            ShowMedia("Midnight City", "M83", true, null);
+            ShowMedia("Night Drive", "Synthwave Radio", true, null);
             await Task.Delay(1200);
             Save(base.Content as FrameworkElement, Path.Combine(dir, "1-compact.png"));
 
@@ -997,36 +1015,36 @@ namespace Ilot
             _hudTimer.Stop(); _hud = false;
             _expanded = true; RefreshStats(); UpdateLayers();
             await Task.Delay(1400);
-            Save(base.Content as FrameworkElement, Path.Combine(dir, "3-etendu.png"));
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "3-medium.png"));
 
             SetPage(1);
             await Task.Delay(1600);
-            Save(base.Content as FrameworkElement, Path.Combine(dir, "6-programmes.png"));
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "4-apps.png"));
             _s.FanManual = true; _s.FanPercent = 60;
             SetPage(2);
             await Task.Delay(1400);
-            Save(base.Content as FrameworkElement, Path.Combine(dir, "8-ventilateurs.png"));
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "5-fans.png"));
             SetPage(0);
 
             _s.Big = true; ApplyLayout(); Retarget();
             await Task.Delay(1800);
-            Save(base.Content as FrameworkElement, Path.Combine(dir, "9-grand.png"));
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "6-large.png"));
             _s.Big = false; ApplyLayout(); Retarget();
             await Task.Delay(800);
 
             _s.Music = false; _s.Accent = "#A78BFA"; ApplySettings();
             await Task.Delay(1400);
-            Save(base.Content as FrameworkElement, Path.Combine(dir, "4-etendu-sans-musique.png"));
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "7-no-music.png"));
 
             _s.Music = true; _s.Accent = "#4FD1FF"; _expanded = false; ApplySettings();
             await Task.Delay(900);
             HourPulse(new DateTime(2026, 12, 21, 20, 0, 0));
             await Task.Delay(700);
-            Save(base.Content as FrameworkElement, Path.Combine(dir, "7-pulse.png"));
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "8-pulse.png"));
             await Task.Delay(2600);
             OpenOptions();
             await Task.Delay(800);
-            Save(OptionsPanel, Path.Combine(dir, "5-options.png"), 14);
+            Save(OptionsPanel, Path.Combine(dir, "9-options.png"), 14);
             Close();
         }
 

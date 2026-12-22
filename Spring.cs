@@ -2,7 +2,7 @@ using System;
 
 namespace Ilot
 {
-    /// Ressort physique (idée reprise de WinIsland) : F = -k·x - c·v, intégration d'Euler semi-implicite.
+    /// Physical spring (idea taken from WinIsland): F = -k·x - c·v, semi-implicit Euler integration.
     public sealed class Spring
     {
         public double Target { get; set; }
