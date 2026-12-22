@@ -90,6 +90,7 @@ namespace Ilot
             _pulseTimer.Tick += (_, _) => { _pulseTimer.Stop(); _pulse = false; UpdateLayers(); };
             _procKick.Tick += (_, _) => { _procKick.Stop(); RefreshProcs(); };
             BuildProcRows();
+            _fanSend.Tick += (_, _) => SendFanTarget();
 
             Loaded += async (_, _) =>
             {
@@ -316,13 +317,13 @@ namespace Ilot
         private void Island_LeftClick(object sender, MouseButtonEventArgs e)
         {
             if (_s.Mode == "clic") SetExpanded(!_expanded);
-            else if (_expanded) SetPage(1 - _page);
+            else if (_expanded && _page != 2) SetPage((_page + 1) % 3); // page ventilateurs : le clic sert au slider
         }
 
         private void Island_Wheel(object sender, MouseWheelEventArgs e)
         {
             if (!_expanded) return;
-            SetPage(e.Delta < 0 ? 1 : 0);
+            SetPage(Math.Clamp(_page + (e.Delta < 0 ? 1 : -1), 0, 2));
             e.Handled = true;
         }
 
@@ -337,19 +338,131 @@ namespace Ilot
             if (_page == page) return;
             _page = page;
             if (page == 1) { RefreshProcs(); _procKick.Start(); }
+            if (page == 2) _ = RefreshFansAsync();
             ShowPage();
         }
 
         private void ShowPage()
         {
-            bool procs = _page == 1;
-            var incoming = procs ? (UIElement)Page2 : Page1;
-            var outgoing = procs ? (UIElement)Page1 : Page2;
-            incoming.Visibility = Visibility.Visible;
-            Fade(incoming, 1, 60);
-            Fade(outgoing, 0, 0, () => { if ((_page == 1) == (outgoing == Page1)) outgoing.Visibility = Visibility.Collapsed; });
-            Dot1.SetResourceReference(Shape.FillProperty, procs ? "Faint" : "Accent");
-            Dot2.SetResourceReference(Shape.FillProperty, procs ? "Accent" : "Faint");
+            var pages = new UIElement[] { Page1, Page2, Page3 };
+            var dots = new[] { Dot1, Dot2, Dot3 };
+            for (int i = 0; i < pages.Length; i++)
+            {
+                var pg = pages[i];
+                int idx = i;
+                if (i == _page)
+                {
+                    pg.Visibility = Visibility.Visible;
+                    Fade(pg, 1, 60);
+                }
+                else if (pg.Visibility == Visibility.Visible)
+                {
+                    Fade(pg, 0, 0, () => { if (_page != idx) pg.Visibility = Visibility.Collapsed; });
+                }
+                dots[i].SetResourceReference(Shape.FillProperty, i == _page ? "Accent" : "Faint");
+            }
+        }
+
+        // ───────────── Page Ventilateurs (via le service IlotFans) ─────────────
+
+        private readonly DispatcherTimer _fanSend = new() { Interval = TimeSpan.FromMilliseconds(220) };
+        private bool _fanLoading;
+        private FanClient.Snapshot? _fanSnap;
+
+        private void FanSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_fanLoading) return;
+            _s.FanManual = true;
+            _s.FanPercent = (int)Math.Round(FanSlider.Value);
+            ShowFanState();
+            _fanSend.Stop();
+            _fanSend.Start(); // on envoie quand le geste se calme
+        }
+
+        private void FanSlider_Release(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+        private async void SendFanTarget()
+        {
+            _fanSend.Stop();
+            _s.Save();
+            await FanClient.SetAsync(_s.FanPercent);
+            await RefreshFansAsync();
+        }
+
+        private async void FanAuto_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            _fanSend.Stop();
+            _s.FanManual = false;
+            _s.Save();
+            ShowFanState();
+            await FanClient.AutoAsync();
+            await RefreshFansAsync();
+        }
+
+        private async Task RefreshFansAsync()
+        {
+            var snap = _preview ? FakeFans() : await FanClient.GetAsync();
+            _fanSnap = snap;
+            bool ok = snap != null;
+            FanMissing.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+            FanGrid.Visibility = FanTemps.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+            FanSlider.IsEnabled = ok;
+            if (snap != null)
+            {
+                string t(float? v) => v is float f ? Math.Round(f) + " °C" : "—";
+                FanTemps.Text = "CPU " + t(snap.Cpu) + "   ·   GPU " + t(snap.Gpu);
+                FanGrid.Children.Clear();
+                int mobo = 0, gpu = 0;
+                foreach (var f in snap.Fans)
+                {
+                    string name = f.Gpu ? "GPU " + (++gpu) : FrenchFan(f.Name, ++mobo);
+                    var cell = new Grid { Margin = new Thickness(0, 0, 14, 4) };
+                    cell.ColumnDefinitions.Add(new ColumnDefinition());
+                    cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var n = new TextBlock { Text = name, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
+                    n.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
+                    var v = new TextBlock { Text = f.Rpm.ToString("N0", Fr) + " tr/min", FontSize = 11.5, FontWeight = FontWeights.SemiBold };
+                    Grid.SetColumn(v, 1);
+                    cell.Children.Add(n);
+                    cell.Children.Add(v);
+                    FanGrid.Children.Add(cell);
+                }
+            }
+            ShowFanState();
+        }
+
+        private static string FrenchFan(string n, int i) =>
+            n.StartsWith("CPU Optional") ? "Processeur 2" : n.StartsWith("CPU") ? "Processeur"
+            : n.StartsWith("Pump") ? "Pompe" : n.StartsWith("System Fan") ? "Boîtier" + n.Substring(10).Replace("#", "")
+            : "Ventilateur " + i;
+
+        /// Données d'exemple pour le mode --apercu.
+        private static FanClient.Snapshot FakeFans() => new()
+        {
+            Cpu = 54, Gpu = 41, Target = 60, Applied = 60, Floor = 25,
+            Fans = new()
+            {
+                new() { Name = "Fan #1", Rpm = 1180 }, new() { Name = "Fan #2", Rpm = 940 },
+                new() { Name = "Fan #3", Rpm = 960 }, new() { Name = "Fan #4", Rpm = 2650 },
+                new() { Name = "GPU Fan 1", Rpm = 0, Gpu = true }, new() { Name = "GPU Fan 2", Rpm = 0, Gpu = true },
+            }
+        };
+
+        private void ShowFanState()
+        {
+            _fanLoading = true;
+            FanSlider.Value = _s.FanPercent;
+            _fanLoading = false;
+            FanPctText.Text = _s.FanManual ? _s.FanPercent + " %" : "Auto";
+            FanAutoBtn.SetResourceReference(Border.BackgroundProperty, _s.FanManual ? "AutoOff" : "Accent");
+            FanAutoText.SetResourceReference(TextBlock.ForegroundProperty, _s.FanManual ? "Dim" : "Ink");
+            var snap = _fanSnap;
+            if (snap == null) FanStateText.Text = "";
+            else if (snap.Hot) FanStateText.Text = "Trop chaud : 100 % par sécurité";
+            else if (!_s.FanManual) FanStateText.Text = "Réglé par le BIOS";
+            else if (_s.FanPercent < snap.Floor) FanStateText.Text = "Appliqué : " + snap.Floor + " % (minimum de sécurité)";
+            else FanStateText.Text = "Ventilateurs de la carte mère";
         }
 
         private void SetExpanded(bool on)
@@ -409,7 +522,10 @@ namespace Ilot
             {
                 if (_expanded || _s.CompactStats) RefreshStats();
                 if (_expanded && _page == 1) RefreshProcs();
+                if (_expanded && _page == 2) _ = RefreshFansAsync();
             }
+            // Le service rend la main au BIOS sans nouvelles d'Ilot : on lui rappelle le réglage.
+            if (!_preview && _s.FanManual && _seconds % 5 == 0) _ = FanClient.SetAsync(_s.FanPercent);
 
             // Pulse à chaque heure pile.
             if (_lastHour >= 0 && now.Hour != _lastHour) HourPulse(now);
@@ -817,6 +933,10 @@ namespace Ilot
             SetPage(1);
             await Task.Delay(1600);
             Save(base.Content as FrameworkElement, Path.Combine(dir, "6-programmes.png"));
+            _s.FanManual = true; _s.FanPercent = 60;
+            SetPage(2);
+            await Task.Delay(1400);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "8-ventilateurs.png"));
             SetPage(0);
 
             _s.Music = false; _s.Accent = "#A78BFA"; ApplySettings();

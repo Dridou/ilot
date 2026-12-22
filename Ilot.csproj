@@ -10,6 +10,11 @@
     <RootNamespace>Ilot</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Le service ventilateurs est un projet à part -->
+    <Compile Remove="IlotFans/**" />
+    <None Remove="IlotFans/**" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
 </Project>

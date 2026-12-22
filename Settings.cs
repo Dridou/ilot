@@ -15,6 +15,9 @@ namespace Ilot
         public string HourPulse { get; set; } = "grand";
         /// Tri de la page Programmes : "ram" ou "cpu".
         public string ProcSort { get; set; } = "ram";
+        /// Ventilateurs : false = BIOS (auto) ; true = FanPercent appliqué par le service IlotFans.
+        public bool FanManual { get; set; } = false;
+        public int FanPercent { get; set; } = 50;
         public bool HideFullscreen { get; set; } = true;
         public string Accent { get; set; } = "#4FD1FF";
         public double Scale { get; set; } = 1.0;

@@ -9,10 +9,12 @@ Projet perso d'Adrien : réponses en français, visuel d'abord, peu de mots.
 - `Ilot.exe --apercu <dossier>` enregistre des PNG de chaque état (compact, volume, étendu, options) sans toucher la souris. S'en servir pour vérifier un changement visuel.
 
 ## Fichiers
-- `MainWindow.xaml(.cs)` : l'îlot (compact / HUD volume / pulse horaire / étendu sur 2 pages : jauges, programmes) et le panneau d'options (clic droit).
+- `MainWindow.xaml(.cs)` : l'îlot (compact / HUD volume / pulse horaire / étendu sur 3 pages : jauges, programmes, ventilateurs) et le panneau d'options (clic droit).
 - `Processes.cs` : relevé CPU/RAM par programme (regroupé par nom), seulement quand la page Programmes est visible.
 - `Settings.cs` : réglages, enregistrés dans `%APPDATA%\Ilot\reglages.json`.
 - `Native.cs` : appels Windows (fenêtre passive, plein écran, CPU, RAM, VRAM via le compteur PDH « GPU Adapter Memory »).
+- `FanClient.cs` : parle au service `IlotFans` par le pipe local `IlotFans` (GET / SET n / AUTO, rien d'autre).
+- `IlotFans/` : service Windows (SYSTEM) qui lit et règle les ventilateurs via LibreHardwareMonitorLib 0.9.6 + pilote PawnIO. Plancher 25 %, 100 % au-dessus de 85 °C, retour BIOS après 20 s sans Ilot. Seuls les ventilateurs carte mère suivent le slider ; GPU en auto. Installé dans `C:\Program Files\Ilot\IlotFans` (modifiable par admin seulement). Mise à jour : `dotnet publish IlotFans -c Release -o IlotFans\publish` puis `IlotFans\installer.ps1` en admin.
 - `Spring.cs` : animation à ressort de la taille de l'îlot.
 
 ## Priorités de design

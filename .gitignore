@@ -3,3 +3,6 @@ obj/
 apercu/
 *.user
 .vs/
+IlotFans/publish/
+IlotFans/bin/
+IlotFans/obj/

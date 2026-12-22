@@ -10,6 +10,8 @@
         <SolidColorBrush x:Key="Accent" Color="#4FD1FF"/>
         <SolidColorBrush x:Key="Dim" Color="#99FFFFFF"/>
         <SolidColorBrush x:Key="Faint" Color="#55FFFFFF"/>
+        <SolidColorBrush x:Key="AutoOff" Color="#14FFFFFF"/>
+        <SolidColorBrush x:Key="Ink" Color="#050505"/>
         <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <Style x:Key="IconBtn" TargetType="Button">
@@ -154,6 +156,51 @@
                                 <Setter Property="Foreground" Value="White"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Slider des ventilateurs : piste fine, partie remplie à l'accent, gros bouton rond -->
+        <Style x:Key="SlimRepeat" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="6" CornerRadius="3" Background="{TemplateBinding Background}" VerticalAlignment="Center"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FanSlider" TargetType="Slider">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Track x:Name="PART_Track" Height="22">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SlimRepeat}" Background="{DynamicResource Accent}" Command="Slider.DecreaseLarge"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SlimRepeat}" Background="#26FFFFFF" Command="Slider.IncreaseLarge"/>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="18" Height="18">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Ellipse Fill="White" Stroke="{DynamicResource Accent}" StrokeThickness="3"/>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -334,6 +381,37 @@
                       <Grid x:Name="ProcHeader" Margin="0,-2,0,3"/>
                       <StackPanel x:Name="ProcRows" Grid.Row="1"/>
                   </Grid>
+
+                  <!-- Page 3 : ventilateurs -->
+                  <Grid x:Name="Page3" Opacity="0" Visibility="Collapsed">
+                      <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="250"/>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <StackPanel VerticalAlignment="Top">
+                          <Grid>
+                              <TextBlock Text="VENTILATEURS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}"/>
+                              <Border x:Name="FanAutoBtn" HorizontalAlignment="Right" CornerRadius="7" Padding="9,2" Cursor="Hand"
+                                      Background="#14FFFFFF" MouseLeftButtonUp="FanAuto_Click" ToolTip="Rendre la main au BIOS">
+                                  <TextBlock x:Name="FanAutoText" Text="Auto" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Dim}"/>
+                              </Border>
+                          </Grid>
+                          <TextBlock Margin="0,2,0,0">
+                              <Run x:Name="FanPctText" Text="Auto" FontSize="30" FontWeight="Light"/>
+                          </TextBlock>
+                          <TextBlock x:Name="FanStateText" Text="" FontSize="11" Foreground="{StaticResource Dim}" Margin="0,-2,0,6"/>
+                          <Slider x:Name="FanSlider" Style="{StaticResource FanSlider}" ValueChanged="FanSlider_ValueChanged"
+                                  PreviewMouseLeftButtonUp="FanSlider_Release"/>
+                      </StackPanel>
+                      <Rectangle Grid.Column="1" Width="1" Fill="#1FFFFFFF" Margin="20,4"/>
+                      <StackPanel Grid.Column="2" VerticalAlignment="Top">
+                          <TextBlock x:Name="FanTemps" Text="" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}" Margin="0,0,0,6"/>
+                          <UniformGrid x:Name="FanGrid" Columns="2"/>
+                          <TextBlock x:Name="FanMissing" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Dim}"
+                                     Text="Le service ventilateurs n'est pas installé. Il faut lancer IlotFans\installer.ps1 en administrateur."/>
+                      </StackPanel>
+                  </Grid>
                 </Grid>
 
                 <!-- Points de page (clic = changer de page ; la molette marche aussi) -->
@@ -344,6 +422,9 @@
                     </Border>
                     <Border x:Name="Dot2Hit" Width="16" Height="14" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="Dot_Click" Tag="1">
                         <Ellipse x:Name="Dot2" Width="6" Height="6" Fill="#44FFFFFF"/>
+                    </Border>
+                    <Border x:Name="Dot3Hit" Width="16" Height="14" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="Dot_Click" Tag="2">
+                        <Ellipse x:Name="Dot3" Width="6" Height="6" Fill="#44FFFFFF"/>
                     </Border>
                 </StackPanel>
 
