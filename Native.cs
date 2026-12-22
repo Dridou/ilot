@@ -101,6 +101,46 @@ namespace Ilot
             catch { return (0, 0); }
         }
 
+        private static IntPtr _procVramQuery, _procVramCounter;
+
+        /// VRAM réellement occupée par chaque processus (compteur « GPU Process Memory \ Local Usage »), en octets, par pid.
+        /// (« Dedicated Usage » par processus donne des valeurs fausses, d'où « Local Usage ».)
+        internal static System.Collections.Generic.Dictionary<int, long> ProcessVramBytes()
+        {
+            var map = new System.Collections.Generic.Dictionary<int, long>();
+            try
+            {
+                if (_procVramQuery == IntPtr.Zero)
+                {
+                    if (PdhOpenQuery(null, IntPtr.Zero, out _procVramQuery) != 0) return map;
+                    PdhAddEnglishCounter(_procVramQuery, @"\GPU Process Memory(*)\Local Usage", IntPtr.Zero, out _procVramCounter);
+                }
+                if (PdhCollectQueryData(_procVramQuery) != 0) return map;
+                const uint PDH_FMT_LARGE = 0x400;
+                uint size = 0;
+                PdhGetFormattedCounterArray(_procVramCounter, PDH_FMT_LARGE, ref size, out _, IntPtr.Zero);
+                if (size == 0) return map;
+                IntPtr buf = Marshal.AllocHGlobal((int)size);
+                try
+                {
+                    if (PdhGetFormattedCounterArray(_procVramCounter, PDH_FMT_LARGE, ref size, out uint n, buf) != 0) return map;
+                    for (int i = 0; i < n; i++)
+                    {
+                        string? name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buf, i * 24));
+                        long v = Marshal.ReadInt64(buf, i * 24 + 16);
+                        // nom : pid_1234_luid_0x..._phys_0
+                        if (name == null || !name.StartsWith("pid_") || v <= 0) continue;
+                        int end = name.IndexOf('_', 4);
+                        if (end > 4 && int.TryParse(name.AsSpan(4, end - 4), out int pid))
+                            map[pid] = map.TryGetValue(pid, out long old) ? old + v : v;
+                    }
+                }
+                finally { Marshal.FreeHGlobal(buf); }
+            }
+            catch { }
+            return map;
+        }
+
         private static double VramTotalBytes()
         {
             long best = 0;

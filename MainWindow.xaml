@@ -1,7 +1,7 @@
 <Window x:Class="Ilot.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Ilot" Width="820" Height="210"
+        Title="Ilot" Width="1220" Height="360"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" ShowActivated="False"
         FontFamily="Segoe UI Variable Display, Segoe UI" Foreground="White"
@@ -256,12 +256,14 @@
                             </Border.Background>
                         </Border>
                     </Grid>
-                    <!-- CPU / RAM dans la barre -->
+                    <!-- CPU / RAM / VRAM dans la barre -->
                     <StackPanel x:Name="CompactStats" Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="CPU" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}" VerticalAlignment="Center"/>
                         <TextBlock x:Name="CompactCpu" Text="0%" FontSize="12" FontWeight="SemiBold" Margin="4,0,10,0" VerticalAlignment="Center"/>
                         <TextBlock Text="RAM" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="CompactRam" Text="0%" FontSize="12" FontWeight="SemiBold" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="CompactRam" Text="0%" FontSize="12" FontWeight="SemiBold" Margin="4,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="VRAM" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Faint}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="CompactVram" Text="0%" FontSize="12" FontWeight="SemiBold" Margin="4,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                     <TextBlock x:Name="CompactTime" Grid.Column="4" Text="00:00" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
                 </Grid>
@@ -282,8 +284,20 @@
                 </Grid>
 
                 <!-- ===== Étendu : heure + stats en grand, musique en petit ===== -->
-                <Grid x:Name="ExpandedLayer" Margin="22,14,20,18" Opacity="0" IsHitTestVisible="False" Visibility="Collapsed" VerticalAlignment="Top">
-                  <Grid x:Name="Page1">
+                <Grid x:Name="ExpandedLayer" Margin="22,14,30,18" Opacity="0" IsHitTestVisible="False" Visibility="Collapsed" VerticalAlignment="Top">
+                  <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <!-- Séparateurs, visibles seulement en grand -->
+                  <Rectangle x:Name="BigDividerH" Grid.Row="1" Grid.ColumnSpan="2" Height="1" Fill="#1FFFFFFF" Margin="0,16" Visibility="Collapsed"/>
+                  <Rectangle x:Name="BigDividerV" Grid.Row="2" Grid.Column="1" Width="1" Fill="#1FFFFFFF" HorizontalAlignment="Left" Margin="-18,2,0,2" Visibility="Collapsed"/>
+                  <Grid x:Name="Page1" Grid.ColumnSpan="2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="132"/>
                         <ColumnDefinition Width="Auto"/>
@@ -373,7 +387,7 @@
                   </Grid>
 
                   <!-- Page 2 : les programmes qui prennent le plus -->
-                  <Grid x:Name="Page2" Opacity="0" Visibility="Collapsed">
+                  <Grid x:Name="Page2" Grid.ColumnSpan="2" Opacity="0" Visibility="Collapsed" VerticalAlignment="Top">
                       <Grid.RowDefinitions>
                           <RowDefinition Height="Auto"/>
                           <RowDefinition Height="Auto"/>
@@ -383,9 +397,9 @@
                   </Grid>
 
                   <!-- Page 3 : ventilateurs -->
-                  <Grid x:Name="Page3" Opacity="0" Visibility="Collapsed">
+                  <Grid x:Name="Page3" Grid.ColumnSpan="2" Opacity="0" Visibility="Collapsed" VerticalAlignment="Top">
                       <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="250"/>
+                          <ColumnDefinition x:Name="Page3Left" Width="250"/>
                           <ColumnDefinition Width="Auto"/>
                           <ColumnDefinition Width="*"/>
                       </Grid.ColumnDefinitions>
@@ -413,6 +427,23 @@
                       </StackPanel>
                   </Grid>
                 </Grid>
+
+                <!-- Bouton agrandir / réduire (taille moyenne <-> grande) -->
+                <Border x:Name="SizeBtn" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,7,0"
+                        Width="22" Height="22" CornerRadius="11" Background="#00FFFFFF" Cursor="Hand"
+                        Opacity="0" Visibility="Collapsed" MouseLeftButtonUp="SizeBtn_Click" ToolTip="Agrandir">
+                    <TextBlock x:Name="SizeIcon" Text="&#xE740;" FontFamily="{StaticResource Icons}" FontSize="11"
+                               Foreground="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#26FFFFFF"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
 
                 <!-- Points de page (clic = changer de page ; la molette marche aussi) -->
                 <StackPanel x:Name="PageDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom"
@@ -463,7 +494,7 @@
                     </Border>
 
                     <TextBlock Text="AFFICHAGE" Style="{StaticResource Label}"/>
-                    <CheckBox x:Name="OptStats" Style="{StaticResource Switch}" Tag="&#xE9D9;" Content="CPU / RAM dans la barre" Click="Option_Click"/>
+                    <CheckBox x:Name="OptStats" Style="{StaticResource Switch}" Tag="&#xE9D9;" Content="CPU / RAM / VRAM dans la barre" Click="Option_Click"/>
                     <CheckBox x:Name="OptMusic" Style="{StaticResource Switch}" Tag="&#xE8D6;" Content="Musique" Click="Option_Click"/>
                     <CheckBox x:Name="OptFullscreen" Style="{StaticResource Switch}" Tag="&#xE740;" Content="Cacher en plein écran" Click="Option_Click"/>
 
@@ -478,9 +509,10 @@
 
                     <TextBlock Text="PROGRAMMES TRIÉS PAR" Style="{StaticResource Label}"/>
                     <Border Background="#10FFFFFF" CornerRadius="9" Padding="3" Margin="6,0">
-                        <UniformGrid Columns="2">
+                        <UniformGrid Columns="3">
                             <RadioButton x:Name="SortRam" Style="{StaticResource Seg}" GroupName="Sort" Content="RAM" Checked="Sort_Checked"/>
                             <RadioButton x:Name="SortCpu" Style="{StaticResource Seg}" GroupName="Sort" Content="CPU" Checked="Sort_Checked"/>
+                            <RadioButton x:Name="SortVram" Style="{StaticResource Seg}" GroupName="Sort" Content="VRAM" Checked="Sort_Checked"/>
                         </UniformGrid>
                     </Border>
 

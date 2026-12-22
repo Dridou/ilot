@@ -9,7 +9,7 @@ Projet perso d'Adrien : réponses en français, visuel d'abord, peu de mots.
 - `Ilot.exe --apercu <dossier>` enregistre des PNG de chaque état (compact, volume, étendu, options) sans toucher la souris. S'en servir pour vérifier un changement visuel.
 
 ## Fichiers
-- `MainWindow.xaml(.cs)` : l'îlot (compact / HUD volume / pulse horaire / étendu sur 3 pages : jauges, programmes, ventilateurs) et le panneau d'options (clic droit).
+- `MainWindow.xaml(.cs)` : l'îlot (compact / HUD volume / pulse horaire / moyen sur 3 pages : jauges, programmes, ventilateurs ; grand = les 3 sur un écran, bouton en haut à droite) et le panneau d'options (clic droit).
 - `Processes.cs` : relevé CPU/RAM par programme (regroupé par nom), seulement quand la page Programmes est visible.
 - `Settings.cs` : réglages, enregistrés dans `%APPDATA%\Ilot\reglages.json`.
 - `Native.cs` : appels Windows (fenêtre passive, plein écran, CPU, RAM, VRAM via le compteur PDH « GPU Adapter Memory »).

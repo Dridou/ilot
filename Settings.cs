@@ -11,6 +11,8 @@ namespace Ilot
         public string Mode { get; set; } = "survol";
         public bool Music { get; set; } = true;
         public bool CompactStats { get; set; } = true;
+        /// Ouvert en grand (tout sur un écran) plutôt qu'en moyen (pages).
+        public bool Big { get; set; } = false;
         /// Pulse à chaque heure pile : "grand" (s'agrandit et montre l'heure), "lueur" (lumière seule) ou "aucun".
         public string HourPulse { get; set; } = "grand";
         /// Tri de la page Programmes : "ram" ou "cpu".

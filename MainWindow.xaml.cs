@@ -30,7 +30,8 @@ namespace Ilot
     {
         // Tailles de l'îlot (en pixels WPF, avant l'échelle)
         private const double CompactH = 32, HudW = 270;
-        private const double ExpandedWMusic = 636, ExpandedWNoMusic = 454, ExpandedH = 144;
+        private const double ExpandedWMusic = 646, ExpandedWNoMusic = 464, ExpandedH = 144;
+        private const double BigW = 1000, BigH = 290;
         private const double PulseW = 230, PulseH = 54;
         private const double RingSize = 66, RingThick = 5;
 
@@ -53,7 +54,7 @@ namespace Ilot
         private int _lastHour = -1;
         private readonly ProcessSampler _procs = new();
         private readonly List<ProcRowUi> _rows = new();
-        private TextBlock? _hdrCpu, _hdrRam;
+        private TextBlock? _hdrCpu, _hdrRam, _hdrVram;
 
         private IntPtr _hwnd;
         private Forms.NotifyIcon? _tray;
@@ -138,6 +139,7 @@ namespace Ilot
             MusicCol.Visibility = MusicSep.Visibility = _s.Music ? Visibility.Visible : Visibility.Collapsed;
             UpdateMusicCompact();
 
+            ApplyLayout();
             if (_s.Mode == "ouvert") _expanded = true;
             else if (_expanded && !_preview && !Island.IsMouseOver && !_optionsOpen) _expanded = false;
 
@@ -157,8 +159,9 @@ namespace Ilot
             PulseBig.IsChecked = _s.HourPulse == "grand";
             PulseGlow.IsChecked = _s.HourPulse == "lueur";
             PulseOff.IsChecked = _s.HourPulse == "aucun";
-            SortRam.IsChecked = _s.ProcSort != "cpu";
+            SortRam.IsChecked = _s.ProcSort != "cpu" && _s.ProcSort != "vram";
             SortCpu.IsChecked = _s.ProcSort == "cpu";
+            SortVram.IsChecked = _s.ProcSort == "vram";
             OptMusic.IsChecked = _s.Music;
             OptFullscreen.IsChecked = _s.HideFullscreen;
             OptStartup.IsChecked = IsStartupOn();
@@ -218,7 +221,7 @@ namespace Ilot
         private void Sort_Checked(object sender, RoutedEventArgs e)
         {
             if (_loadingOptions) return;
-            _s.ProcSort = sender == SortCpu ? "cpu" : "ram";
+            _s.ProcSort = sender == SortCpu ? "cpu" : sender == SortVram ? "vram" : "ram";
             Commit();
             RefreshProcs();
         }
@@ -267,7 +270,8 @@ namespace Ilot
 
         private void Retarget()
         {
-            if (_expanded) { _w.Target = _s.Music ? ExpandedWMusic : ExpandedWNoMusic; _h.Target = ExpandedH; }
+            if (_expanded && _s.Big) { _w.Target = BigW; _h.Target = BigH; }
+            else if (_expanded) { _w.Target = _s.Music ? ExpandedWMusic : ExpandedWNoMusic; _h.Target = ExpandedH; }
             else if (_pulse) { _w.Target = PulseW; _h.Target = PulseH; }
             else if (_hud) { _w.Target = HudW; _h.Target = CompactH; }
             else { _w.Target = CompactWidth(); _h.Target = CompactH; }
@@ -317,12 +321,12 @@ namespace Ilot
         private void Island_LeftClick(object sender, MouseButtonEventArgs e)
         {
             if (_s.Mode == "clic") SetExpanded(!_expanded);
-            else if (_expanded && _page != 2) SetPage((_page + 1) % 3); // page ventilateurs : le clic sert au slider
+            else if (_expanded && !_s.Big && _page != 2) SetPage((_page + 1) % 3); // page ventilateurs : le clic sert au slider
         }
 
         private void Island_Wheel(object sender, MouseWheelEventArgs e)
         {
-            if (!_expanded) return;
+            if (!_expanded || _s.Big) return;
             SetPage(Math.Clamp(_page + (e.Delta < 0 ? 1 : -1), 0, 2));
             e.Handled = true;
         }
@@ -342,6 +346,50 @@ namespace Ilot
             ShowPage();
         }
 
+        // ───────────── Taille grande : les 3 pages sur un seul écran ─────────────
+
+        private void SizeBtn_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            _s.Big = !_s.Big;
+            if (!_preview) _s.Save();
+            ApplyLayout();
+            Retarget();
+        }
+
+        private void ApplyLayout()
+        {
+            bool big = _s.Big;
+            SizeIcon.Text = big ? "\uE73F" : "\uE740";
+            SizeBtn.ToolTip = big ? "Réduire" : "Agrandir";
+            BigDividerH.Visibility = BigDividerV.Visibility = big ? Visibility.Visible : Visibility.Collapsed;
+
+            Page1.HorizontalAlignment = big ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            Grid.SetRow(Page2, big ? 2 : 0);
+            Grid.SetColumnSpan(Page2, big ? 1 : 2);
+            Page2.Margin = new Thickness(0, 0, big ? 18 : 0, 0);
+            Grid.SetRow(Page3, big ? 2 : 0);
+            Grid.SetColumn(Page3, big ? 1 : 0);
+            Grid.SetColumnSpan(Page3, big ? 1 : 2);
+            Page3.Margin = new Thickness(big ? 18 : 0, 0, 0, 0);
+            Page3Left.Width = new GridLength(big ? 200 : 250);
+            FanGrid.Columns = big ? 1 : 2;
+
+            if (big)
+            {
+                foreach (var pg in new UIElement[] { Page1, Page2, Page3 })
+                {
+                    pg.Visibility = Visibility.Visible;
+                    Fade(pg, 1, 60);
+                }
+                RefreshProcs();
+                _procKick.Start();
+                _ = RefreshFansAsync();
+            }
+            else ShowPage();
+            UpdateLayers();
+        }
+
         private void ShowPage()
         {
             var pages = new UIElement[] { Page1, Page2, Page3 };
@@ -357,7 +405,7 @@ namespace Ilot
                 }
                 else if (pg.Visibility == Visibility.Visible)
                 {
-                    Fade(pg, 0, 0, () => { if (_page != idx) pg.Visibility = Visibility.Collapsed; });
+                    Fade(pg, 0, 0, () => { if (_page != idx && !_s.Big) pg.Visibility = Visibility.Collapsed; });
                 }
                 dots[i].SetResourceReference(Shape.FillProperty, i == _page ? "Accent" : "Faint");
             }
@@ -480,10 +528,16 @@ namespace Ilot
             Fade(CompactLayer, compact ? 1 : 0, compact ? 120 : 0);
             Fade(HudLayer, !_expanded && !pulse && _hud ? 1 : 0, 0);
             Fade(PulseLayer, pulse ? 1 : 0, pulse ? 140 : 0);
-            if (_expanded) PageDots.Visibility = Visibility.Visible;
-            Fade(PageDots, _expanded ? 1 : 0, _expanded ? 160 : 0, () =>
+            bool dots = _expanded && !_s.Big;
+            if (dots) PageDots.Visibility = Visibility.Visible;
+            Fade(PageDots, dots ? 1 : 0, dots ? 160 : 0, () =>
             {
-                if (!_expanded) PageDots.Visibility = Visibility.Collapsed;
+                if (!(_expanded && !_s.Big)) PageDots.Visibility = Visibility.Collapsed;
+            });
+            if (_expanded) SizeBtn.Visibility = Visibility.Visible;
+            Fade(SizeBtn, _expanded ? 1 : 0, _expanded ? 160 : 0, () =>
+            {
+                if (!_expanded) SizeBtn.Visibility = Visibility.Collapsed;
             });
             if (_expanded) ExpandedLayer.Visibility = Visibility.Visible;
             Fade(ExpandedLayer, _expanded ? 1 : 0, _expanded ? 110 : 0, () =>
@@ -521,8 +575,8 @@ namespace Ilot
             if (++_seconds % 2 == 0)
             {
                 if (_expanded || _s.CompactStats) RefreshStats();
-                if (_expanded && _page == 1) RefreshProcs();
-                if (_expanded && _page == 2) _ = RefreshFansAsync();
+                if (_expanded && (_page == 1 || _s.Big)) RefreshProcs();
+                if (_expanded && (_page == 2 || _s.Big)) _ = RefreshFansAsync();
             }
             // Le service rend la main au BIOS sans nouvelles d'Ilot : on lui rappelle le réglage.
             if (!_preview && _s.FanManual && _seconds % 5 == 0) _ = FanClient.SetAsync(_s.FanPercent);
@@ -554,7 +608,7 @@ namespace Ilot
             RamArc.Data = Arc(ram / 100.0);
 
             int vram = 0;
-            if (_expanded || _preview)
+            if (_expanded || _s.CompactStats || _preview)
             {
                 var (vUsed, vTotal) = Native.VramGb();
                 vram = vTotal > 0 ? (int)Math.Round(100 * vUsed / vTotal) : 0;
@@ -568,10 +622,11 @@ namespace Ilot
             RamArc.Stroke = ram >= 90 ? hot : (Brush)Resources["Accent"];
             VramArc.Stroke = vram >= 90 ? hot : (Brush)Resources["Accent"];
 
-            string oldCompact = CompactCpu.Text + CompactRam.Text;
+            string oldCompact = CompactCpu.Text + CompactRam.Text + CompactVram.Text;
             CompactCpu.Text = cpu + "%";
             CompactRam.Text = ram + "%";
-            if (!_expanded && !_hud && oldCompact != CompactCpu.Text + CompactRam.Text) Retarget();
+            CompactVram.Text = VramText.Text;
+            if (!_expanded && !_hud && oldCompact != CompactCpu.Text + CompactRam.Text + CompactVram.Text) Retarget();
         }
 
         // ───────────── Pulse de l'heure pile ─────────────
@@ -606,18 +661,20 @@ namespace Ilot
             public Grid Row = null!;
             public Image Icon = null!;
             public Ellipse NoIcon = null!;
-            public TextBlock Name = null!, Count = null!, CpuText = null!, RamText = null!;
-            public ColumnDefinition CpuOn = null!, CpuOff = null!, RamOn = null!, RamOff = null!;
+            public TextBlock Name = null!, Count = null!, CpuText = null!, RamText = null!, VramText = null!;
+            public ColumnDefinition CpuOn = null!, CpuOff = null!, RamOn = null!, RamOff = null!, VramOn = null!, VramOff = null!;
         }
 
         private static Grid RowGrid()
         {
             var g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.7, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
             return g;
         }
 
@@ -662,6 +719,8 @@ namespace Ilot
             _hdrRam = Small("RAM", 4);
             hdr.Children.Add(_hdrCpu);
             hdr.Children.Add(_hdrRam);
+            _hdrVram = Small("VRAM", 6);
+            hdr.Children.Add(_hdrVram);
             ProcHeader.Children.Add(hdr);
 
             for (int i = 0; i < 5; i++)
@@ -689,6 +748,7 @@ namespace Ilot
                 ui.Row.Children.Add(name);
                 ui.Row.Children.Add(Meter(2, out ui.CpuOn, out ui.CpuOff, out ui.CpuText));
                 ui.Row.Children.Add(Meter(4, out ui.RamOn, out ui.RamOff, out ui.RamText));
+                ui.Row.Children.Add(Meter(6, out ui.VramOn, out ui.VramOff, out ui.VramText));
                 ProcRows.Children.Add(ui.Row);
                 _rows.Add(ui);
             }
@@ -696,12 +756,14 @@ namespace Ilot
 
         private void RefreshProcs()
         {
-            bool byCpu = _s.ProcSort == "cpu";
-            if (_hdrCpu != null) _hdrCpu.Text = byCpu ? "CPU ▾" : "CPU";
-            if (_hdrRam != null) _hdrRam.Text = byCpu ? "RAM" : "RAM ▾";
+            string sort = _s.ProcSort is "cpu" or "vram" ? _s.ProcSort : "ram";
+            if (_hdrCpu != null) _hdrCpu.Text = sort == "cpu" ? "CPU ▾" : "CPU";
+            if (_hdrRam != null) _hdrRam.Text = sort == "ram" ? "RAM ▾" : "RAM";
+            if (_hdrVram != null) _hdrVram.Text = sort == "vram" ? "VRAM ▾" : "VRAM";
 
             List<ProcRow> list;
-            try { list = _procs.Sample(byCpu, _rows.Count); } catch { return; }
+            try { list = _procs.Sample(sort, _rows.Count); } catch { return; }
+            double maxVram = Math.Max(0.1, list.Count > 0 ? list.Max(r => r.VramGb) : 0);
             double maxCpu = Math.Max(5, list.Count > 0 ? list.Max(r => r.Cpu) : 0);
             double maxRam = Math.Max(0.1, list.Count > 0 ? list.Max(r => r.RamGb) : 0);
 
@@ -717,7 +779,11 @@ namespace Ilot
                 ui.Icon.Source = r.Icon;
                 ui.NoIcon.Visibility = r.Icon == null ? Visibility.Visible : Visibility.Collapsed;
                 ui.CpuText.Text = (r.Cpu < 10 ? r.Cpu.ToString("0.0", Fr) : r.Cpu.ToString("0", Fr)) + " %";
-                ui.RamText.Text = r.RamGb >= 1 ? r.RamGb.ToString("0.0", Fr) + " Go" : (r.RamGb * 1024).ToString("0", Fr) + " Mo";
+                ui.RamText.Text = Size(r.RamGb);
+                ui.VramText.Text = r.VramGb * 1024 >= 1 ? Size(r.VramGb) : "—";
+                double fv = Math.Clamp(r.VramGb / maxVram, 0, 1);
+                ui.VramOn.Width = new GridLength(fv, GridUnitType.Star);
+                ui.VramOff.Width = new GridLength(1 - fv, GridUnitType.Star);
                 double fc = Math.Clamp(r.Cpu / maxCpu, 0, 1), fr = Math.Clamp(r.RamGb / maxRam, 0, 1);
                 ui.CpuOn.Width = new GridLength(fc, GridUnitType.Star);
                 ui.CpuOff.Width = new GridLength(1 - fc, GridUnitType.Star);
@@ -725,6 +791,9 @@ namespace Ilot
                 ui.RamOff.Width = new GridLength(1 - fr, GridUnitType.Star);
             }
         }
+
+        private static string Size(double gb) =>
+            gb >= 1 ? gb.ToString("0.0", Fr) + " Go" : (gb * 1024).ToString("0", Fr) + " Mo";
 
         /// Arc de cercle qui part du haut, dans le sens des aiguilles, pour une jauge ronde.
         private static Geometry Arc(double pct)
@@ -938,6 +1007,12 @@ namespace Ilot
             await Task.Delay(1400);
             Save(base.Content as FrameworkElement, Path.Combine(dir, "8-ventilateurs.png"));
             SetPage(0);
+
+            _s.Big = true; ApplyLayout(); Retarget();
+            await Task.Delay(1800);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "9-grand.png"));
+            _s.Big = false; ApplyLayout(); Retarget();
+            await Task.Delay(800);
 
             _s.Music = false; _s.Accent = "#A78BFA"; ApplySettings();
             await Task.Delay(1400);
