@@ -2,6 +2,8 @@
 
 **A Dynamic Island–style notch for Windows.** Time, date, CPU, RAM and VRAM at a glance, at the top of your screen. Hover to open, it never steals focus.
 
+> 🤖 **Built with AI, supervised by a human.** The code is written with [Claude Code](https://claude.com/claude-code); the design, decisions and supervision are mine, as an AI architect.
+
 ![Large layout](docs/large.png)
 
 ## Features
@@ -41,7 +43,7 @@ dotnet build -c Release
 Right-click the island for options. Ilot also adds a tray icon (show / hide, options, quit).
 Only one copy runs at a time. Settings live in `%APPDATA%\Ilot\settings.json`.
 
-`Ilot.exe --preview <folder>` saves a PNG of each state (handy when you change the UI). Preview mode uses sample data, not your real processes.
+`Ilot.exe --preview <folder>` saves a PNG of each state (handy when you change the UI). Preview mode uses sample apps, fans and music, not your real ones. Add `--live-media` to show the track that is really playing.
 
 ## Fan control (optional)
 

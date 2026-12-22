@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using System.Windows;
 
@@ -9,13 +10,13 @@ namespace Ilot
 
         protected override void OnStartup(StartupEventArgs e)
         {
-            if (e.Args.Length == 2 && e.Args[0] is "--preview" or "--apercu")
+            if (e.Args.Length >= 2 && e.Args[0] is "--preview" or "--apercu")
             {
                 base.OnStartup(e);
                 var p = new MainWindow(preview: true);
                 MainWindow = p;
                 p.Show();
-                _ = p.RenderPreviewAsync(e.Args[1]);
+                _ = p.RenderPreviewAsync(e.Args[1], liveMedia: e.Args.Contains("--live-media"));
                 return;
             }
             // Only one copy of Ilot at a time.

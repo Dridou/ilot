@@ -296,7 +296,7 @@
                   </Grid.RowDefinitions>
                   <!-- Separators, visible only in large -->
                   <Rectangle x:Name="BigDividerH" Grid.Row="1" Grid.ColumnSpan="2" Height="1" Fill="#1FFFFFFF" Margin="0,16" Visibility="Collapsed"/>
-                  <Rectangle x:Name="BigDividerV" Grid.Row="2" Grid.Column="1" Width="1" Fill="#1FFFFFFF" HorizontalAlignment="Left" Margin="-18,2,0,2" Visibility="Collapsed"/>
+                  <Rectangle x:Name="BigDividerV" Grid.Row="2" Grid.Column="1" Width="1" Fill="#1FFFFFFF" HorizontalAlignment="Left" Margin="0,2,0,2" Visibility="Collapsed"/>
                   <Grid x:Name="Page1" Grid.ColumnSpan="2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="132"/>

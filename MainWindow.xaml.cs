@@ -31,7 +31,7 @@ namespace Ilot
         // Island sizes (in WPF pixels, before scaling)
         private const double CompactH = 32, HudW = 270;
         private const double ExpandedWMusic = 646, ExpandedWNoMusic = 464, ExpandedH = 144;
-        private const double BigW = 1000, BigH = 290;
+        private const double BigW = 1000, BigH = 306;
         private const double PulseW = 230, PulseH = 54;
         private const double RingSize = 66, RingThick = 5;
 
@@ -80,8 +80,9 @@ namespace Ilot
         public MainWindow(bool preview = false)
         {
             _preview = preview;
-            _s = preview ? new Settings() : Settings.Load();
+            _s = preview ? new Settings { Accent = "#A78BFA" } : Settings.Load();
             InitializeComponent();
+            if (preview) IsHitTestVisible = false; // a passing mouse must not change the captures
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
             Top = 0;
 
@@ -897,7 +898,7 @@ namespace Ilot
         private void ShowMedia(string? title, string? artist, bool playing, ImageSource? cover)
         {
             bool hasTrack = !string.IsNullOrWhiteSpace(title);
-            TitleText.Text = hasTrack ? title : "Rien en lecture";
+            TitleText.Text = hasTrack ? title : "Nothing playing";
             ArtistText.Text = hasTrack ? (string.IsNullOrWhiteSpace(artist) ? " " : artist) : "—";
             CoverBrush.ImageSource = cover;
             MiniCoverBrush.ImageSource = cover;
@@ -999,12 +1000,14 @@ namespace Ilot
 
         // ───────────── Preview mode: renders the states to PNG ─────────────
 
-        public async Task RenderPreviewAsync(string dir)
+        public async Task RenderPreviewAsync(string dir, bool liveMedia = false)
         {
             Directory.CreateDirectory(dir);
             await Task.Delay(400);
             RefreshStats(); await Task.Delay(1000); RefreshStats();
-            ShowMedia("Night Drive", "Synthwave Radio", true, null);
+            // Sample track by default; --live-media shows what is really playing.
+            if (liveMedia) await InitMediaAsync();
+            else ShowMedia("Night Drive", "Synthwave Radio", true, null);
             await Task.Delay(1200);
             Save(base.Content as FrameworkElement, Path.Combine(dir, "1-compact.png"));
 
@@ -1032,11 +1035,11 @@ namespace Ilot
             _s.Big = false; ApplyLayout(); Retarget();
             await Task.Delay(800);
 
-            _s.Music = false; _s.Accent = "#A78BFA"; ApplySettings();
+            _s.Music = false; ApplySettings();
             await Task.Delay(1400);
             Save(base.Content as FrameworkElement, Path.Combine(dir, "7-no-music.png"));
 
-            _s.Music = true; _s.Accent = "#4FD1FF"; _expanded = false; ApplySettings();
+            _s.Music = true; _expanded = false; ApplySettings();
             await Task.Delay(900);
             HourPulse(new DateTime(2026, 12, 21, 20, 0, 0));
             await Task.Delay(700);
@@ -1048,15 +1051,23 @@ namespace Ilot
             Close();
         }
 
-        private static void Save(FrameworkElement? el, string path, double pad = 0)
+        private void Save(FrameworkElement? el, string path, double pad = 0)
         {
             if (el == null) return;
-            int w = (int)(el.ActualWidth + pad * 2), h = (int)(el.ActualHeight + pad * 2);
+            // What to capture, in the element's own coordinates: the island and its glow, or the whole element plus padding.
+            var area = new Rect(-pad, -pad, el.ActualWidth + pad * 2, el.ActualHeight + pad * 2);
+            if (el.IsAncestorOf(Island))
+            {
+                var isl = Island.TransformToAncestor(el).TransformBounds(new Rect(0, 0, Island.ActualWidth, Island.ActualHeight));
+                area = new Rect(isl.X - 36, 0, isl.Width + 72, isl.Bottom + 28);
+            }
+            area.Offset(VisualTreeHelper.GetOffset(el)); // VisualBrush counts from the parent
+            int w = (int)Math.Ceiling(area.Width), h = (int)Math.Ceiling(area.Height);
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(38, 52, 78), Color.FromRgb(16, 20, 30), 90), null, new Rect(0, 0, w, h));
-                dc.DrawRectangle(new VisualBrush(el), null, new Rect(pad, pad, el.ActualWidth, el.ActualHeight));
+                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(66, 46, 108), Color.FromRgb(18, 14, 32), 90), null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(new VisualBrush(el) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = area, Stretch = Stretch.None }, null, new Rect(0, 0, area.Width, area.Height));
             }
             var rtb = new RenderTargetBitmap(w * 2, h * 2, 192, 192, PixelFormats.Pbgra32);
             rtb.Render(dv);
