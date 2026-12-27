@@ -18,6 +18,6 @@
     <InternalsVisibleTo Include="Ilot.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
   </ItemGroup>
 </Project>
