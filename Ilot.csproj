@@ -11,8 +11,11 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Le service ventilateurs est un projet à part -->
-    <Compile Remove="IlotFans/**" />
-    <None Remove="IlotFans/**" />
+    <Compile Remove="IlotFans/**;tests/**" />
+    <None Remove="IlotFans/**;tests/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ilot.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />

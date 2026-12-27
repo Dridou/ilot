@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet build Ilot.csproj -c Release -warnaserror
+      - run: dotnet build IlotFans/IlotFans.csproj -c Release -warnaserror
+      - run: dotnet test tests/Ilot.Tests -c Release
+      - name: No known vulnerable package
+        shell: pwsh
+        run: |
+          foreach ($project in 'Ilot.csproj', 'IlotFans/IlotFans.csproj', 'tests/Ilot.Tests/Ilot.Tests.csproj') {
+            $out = dotnet list $project package --vulnerable --include-transitive | Out-String
+            Write-Host $out
+            if ($LASTEXITCODE -ne 0 -or $out -match 'has the following vulnerable packages') { throw "$project" }
+          }

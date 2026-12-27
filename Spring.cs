@@ -15,6 +15,9 @@ namespace Ilot
 
         public bool AtRest => Current == Target && _velocity == 0;
 
+        /// A push: the value jumps away from its target, then the spring brings it back.
+        public void Kick(double velocity) => _velocity += velocity;
+
         public double Update(double dt)
         {
             if (dt > 0.05) dt = 0.05;

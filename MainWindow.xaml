@@ -206,6 +206,51 @@
             </Setter>
         </Style>
 
+        <!-- Music volume slider: same idea as the fan slider, smaller -->
+        <Style x:Key="TinyRepeat" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" VerticalAlignment="Center"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="MusicSlider" TargetType="Slider">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Track x:Name="PART_Track" Height="18">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TinyRepeat}" Background="{DynamicResource Accent}" Command="Slider.DecreaseLarge"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TinyRepeat}" Background="#26FFFFFF" Command="Slider.IncreaseLarge"/>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="11" Height="11">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Ellipse Fill="White"/>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="Label" TargetType="TextBlock">
             <Setter Property="FontSize" Value="10.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -219,7 +264,7 @@
         <Border x:Name="Island" HorizontalAlignment="Center" VerticalAlignment="Top"
                 Width="190" Height="32" Background="#FF050505" CornerRadius="0,0,16,16"
                 BorderThickness="1,0,1,1"
-                MouseEnter="Island_MouseEnter" MouseLeave="Island_MouseLeave"
+                MouseEnter="Island_MouseEnter" MouseLeave="Island_MouseLeave" MouseMove="Island_MouseMove"
                 MouseLeftButtonUp="Island_LeftClick" MouseRightButtonUp="Island_RightClick" MouseWheel="Island_Wheel">
             <Border.LayoutTransform>
                 <ScaleTransform x:Name="IslandScale" ScaleX="1" ScaleY="1"/>
@@ -255,6 +300,10 @@
                                 <ImageBrush x:Name="MiniCoverBrush" Stretch="UniformToFill"/>
                             </Border.Background>
                         </Border>
+                        <!-- The user's Discord microphone: takes the place of the dot and of the cover -->
+                        <TextBlock x:Name="MiniMic" FontFamily="{StaticResource Icons}" Text="&#xE720;" FontSize="14" Padding="9,9,9,9" Margin="-7,0,-7,0"
+                                   VerticalAlignment="Center" Background="Transparent" Cursor="Hand" Visibility="Collapsed"
+                                   MouseLeftButtonUp="MiniMic_Click"/>
                     </Grid>
                     <!-- CPU / RAM / VRAM in the bar -->
                     <StackPanel x:Name="CompactStats" Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
@@ -312,6 +361,8 @@
                             <Run x:Name="BigTime" Text="00:00" FontSize="36" FontWeight="Light"/><Run x:Name="BigSec" Text=":00" FontSize="16" Foreground="{StaticResource Dim}"/>
                         </TextBlock>
                         <TextBlock x:Name="DateText" Text="Monday, Dec 21" FontSize="13" Foreground="{StaticResource Dim}"/>
+                        <Button x:Name="MicBtn" Style="{StaticResource IconBtn}" Content="&#xE720;" FontSize="14" HorizontalAlignment="Left"
+                                Margin="-6,3,0,-8" Click="Mic_Click" Visibility="Collapsed"/>
                     </StackPanel>
 
                     <Rectangle Grid.Column="1" Width="1" Fill="#1FFFFFFF" Margin="16,6"/>
@@ -356,6 +407,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -383,6 +435,21 @@
                             <Button Style="{StaticResource IconBtn}" x:Name="PlayBtn" Content="&#xE768;" FontSize="13" Click="Play_Click" ToolTip="Play / pause"/>
                             <Button Style="{StaticResource IconBtn}" Content="&#xE893;" Click="Next_Click" ToolTip="Next"/>
                         </StackPanel>
+                        <!-- Volume of the YouTube Music page itself (only with Kitsu Music running) -->
+                        <Grid x:Name="MusicVolRow" Grid.Row="2" Margin="4,2,2,0" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="24"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="MusicVolIcon" FontFamily="{StaticResource Icons}" Text="&#xE995;" FontSize="12"
+                                       Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <Slider x:Name="MusicVolSlider" Grid.Column="1" Style="{StaticResource MusicSlider}" VerticalAlignment="Center"
+                                    ValueChanged="MusicVol_ValueChanged" PreviewMouseLeftButtonUp="MusicVol_Release"
+                                    PreviewMouseWheel="MusicVol_Wheel" ToolTip="YouTube Music volume"/>
+                            <TextBlock x:Name="MusicVolText" Grid.Column="2" Text="50" FontSize="10.5" Foreground="{StaticResource Dim}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
                     </Grid>
                   </Grid>
 
@@ -466,6 +533,15 @@
                         <TextBlock x:Name="PulseText" Text="19:00" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Grid>
+
+                <!-- Alarm (the "alarm" command-line option): stays and pulses until the mouse goes over the island -->
+                <Grid x:Name="AlarmLayer" Height="54" VerticalAlignment="Top" Opacity="0" IsHitTestVisible="False">
+                    <StackPanel x:Name="AlarmPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse x:Name="AlarmDot" Width="10" Height="10" Fill="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,2,12,0"/>
+                        <TextBlock x:Name="AlarmText" Text="NEW" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   MaxWidth="880" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
             </Grid>
         </Border>
 
@@ -490,6 +566,14 @@
                             <RadioButton x:Name="ModeHover" Style="{StaticResource Seg}" GroupName="Mode" Content="Hover" Checked="Mode_Checked"/>
                             <RadioButton x:Name="ModeClick" Style="{StaticResource Seg}" GroupName="Mode" Content="Click" Checked="Mode_Checked"/>
                             <RadioButton x:Name="ModeOpen" Style="{StaticResource Seg}" GroupName="Mode" Content="Always" Checked="Mode_Checked"/>
+                        </UniformGrid>
+                    </Border>
+
+                    <TextBlock Text="POSITION" Style="{StaticResource Label}"/>
+                    <Border Background="#10FFFFFF" CornerRadius="9" Padding="3" Margin="6,0">
+                        <UniformGrid Columns="2">
+                            <RadioButton x:Name="DockTop" Style="{StaticResource Seg}" GroupName="Dock" Content="Top" Checked="Dock_Checked"/>
+                            <RadioButton x:Name="DockTaskbar" Style="{StaticResource Seg}" GroupName="Dock" Content="Taskbar" Checked="Dock_Checked"/>
                         </UniformGrid>
                     </Border>
 

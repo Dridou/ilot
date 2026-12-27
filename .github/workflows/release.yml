@@ -1,0 +1,39 @@
+name: Release
+
+# Delivery: pushing a tag such as v1.0.0 builds, tests and publishes a downloadable zip.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet test tests/Ilot.Tests -c Release
+      - run: dotnet publish Ilot.csproj -c Release -o out/Ilot
+      - run: dotnet publish IlotFans/IlotFans.csproj -c Release -o out/Ilot/IlotFans/publish
+      - shell: pwsh
+        run: |
+          Copy-Item README.md, LICENSE out/Ilot
+          Copy-Item IlotFans/install.ps1, IlotFans/uninstall.ps1 out/Ilot/IlotFans
+          Compress-Archive out/Ilot/* "Ilot-$env:GITHUB_REF_NAME.zip"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: Ilot-*.zip
+      - shell: pwsh
+        run: gh release create $env:GITHUB_REF_NAME (Get-Item Ilot-*.zip) --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

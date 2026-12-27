@@ -23,6 +23,82 @@ namespace Ilot
         }
         [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MemStatus m);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterWindowMessage(string name);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")] private static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        /// Message private to Ilot: "pulse now". It carries no data.
+        internal static readonly int WM_PULSE = RegisterWindowMessage("Ilot.Pulse");
+        /// To every window named "Ilot": a broadcast skips windows that are not in the taskbar, like the island.
+        /// Any other window with that name ignores the message.
+        internal static void SendPulse()
+        {
+            for (IntPtr h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, "Ilot"); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, null, "Ilot"))
+                PostMessage(h, WM_PULSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // ───── Alarm: "--alarm <text>" hands a short text to the running island ─────
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CopyData { public IntPtr Tag; public int Bytes; public IntPtr Data; }
+        [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+        private static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, ref CopyData l, uint flags, uint ms, out IntPtr result);
+        [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X, Y; }
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point p);
+
+        internal const int WM_COPYDATA = 0x004A;
+        private static readonly IntPtr AlarmTag = new(0x494C4F41);
+        private const int AlarmMaxChars = 60;
+        /// Message private to Ilot: "stop the alarm". It carries no data.
+        internal static readonly int WM_ALARM_STOP = RegisterWindowMessage("Ilot.AlarmStop");
+
+        internal static Point Cursor() { GetCursorPos(out Point p); return p; }
+
+        /// One line, no control characters, 60 characters at most.
+        internal static string CleanAlarmText(string text)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in text) sb.Append(char.IsControl(c) ? ' ' : c);
+            string t = sb.ToString().Trim();
+            if (t.Length > AlarmMaxChars) t = t[..(AlarmMaxChars - 1)].TrimEnd() + "…";
+            return t.Length == 0 ? "NEW" : t;
+        }
+
+        /// Returns how many islands took the alarm (0: Ilot is not running, or is an older version).
+        internal static int SendAlarm(string text)
+        {
+            text = CleanAlarmText(text);
+            int taken = 0;
+            IntPtr mem = Marshal.StringToHGlobalUni(text);
+            try
+            {
+                var cd = new CopyData { Tag = AlarmTag, Bytes = (text.Length + 1) * 2, Data = mem };
+                for (IntPtr h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, "Ilot"); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, null, "Ilot"))
+                    if (SendMessageTimeout(h, WM_COPYDATA, IntPtr.Zero, ref cd, 0x0002 /* abort if hung */, 2000, out IntPtr r) != IntPtr.Zero && r == new IntPtr(1))
+                        taken++;
+            }
+            finally { Marshal.FreeHGlobal(mem); }
+            return taken;
+        }
+
+        /// The alarm text carried by a WM_COPYDATA message, or null if the message is not an Ilot alarm.
+        internal static string? ReadAlarm(IntPtr l)
+        {
+            try
+            {
+                var cd = Marshal.PtrToStructure<CopyData>(l);
+                if (cd.Tag != AlarmTag || cd.Data == IntPtr.Zero || cd.Bytes < 2 || cd.Bytes > 4096) return null;
+                return CleanAlarmText(Marshal.PtrToStringUni(cd.Data, cd.Bytes / 2).TrimEnd('\0'));
+            }
+            catch { return null; }
+        }
+
+        internal static void SendAlarmStop()
+        {
+            for (IntPtr h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, "Ilot"); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, null, "Ilot"))
+                PostMessage(h, WM_ALARM_STOP, IntPtr.Zero, IntPtr.Zero);
+        }
+
         /// Not in the taskbar, not in Alt+Tab, never takes focus.
         internal static void MakePassive(IntPtr hwnd)
         {

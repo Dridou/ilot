@@ -133,15 +133,10 @@ public sealed class FanService : BackgroundService
 
     private static PipeSecurity Security()
     {
-        var ps = new PipeSecurity();
         // user.txt (written by install.ps1, next to the exe in Program Files) holds the one account allowed to talk to us.
         var cfg = Path.Combine(AppContext.BaseDirectory, "user.txt");
         if (!File.Exists(cfg)) cfg = Path.Combine(AppContext.BaseDirectory, "utilisateur.txt"); // early installs
-        var sid = new SecurityIdentifier(File.ReadAllText(cfg).Trim());
-        ps.AddAccessRule(new PipeAccessRule(sid, PipeAccessRights.ReadWrite, AccessControlType.Allow));
-        ps.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
-        ps.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
-        return ps;
+        return Channel.Rights(new SecurityIdentifier(File.ReadAllText(cfg).Trim()));
     }
 
     private async Task PipeLoop(CancellationToken stop)
@@ -174,25 +169,13 @@ public sealed class FanService : BackgroundService
     {
         lock (_lock)
         {
-            if (cmd == "GET")
-            {
-                _lastClient = DateTime.UtcNow;
-                return JsonSerializer.Serialize(_snap);
-            }
-            if (cmd == "AUTO")
-            {
-                _lastClient = DateTime.UtcNow;
-                _target = null;
-                ReleaseAll();
-                return "OK";
-            }
-            if (cmd.StartsWith("SET ") && cmd.Length <= 7 && int.TryParse(cmd.AsSpan(4), out int p) && p is >= 0 and <= 100)
-            {
-                _lastClient = DateTime.UtcNow;
-                _target = p;
-                return "OK";
-            }
-            return "ERR";
+            var (kind, percent) = Channel.Parse(cmd);
+            if (kind == Command.Invalid) return "ERR";
+            _lastClient = DateTime.UtcNow;
+            if (kind == Command.Get) return JsonSerializer.Serialize(_snap);
+            if (kind == Command.Auto) { _target = null; ReleaseAll(); }
+            else _target = percent;
+            return "OK";
         }
     }
 }

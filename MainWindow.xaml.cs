@@ -47,6 +47,7 @@ namespace Ilot
         private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
         private readonly DispatcherTimer _pulseTimer = new() { Interval = TimeSpan.FromSeconds(2.8) };
         private readonly DispatcherTimer _procKick = new() { Interval = TimeSpan.FromMilliseconds(700) };
+        private readonly DispatcherTimer _frontTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
         // Page of the open island: 0 = time + gauges, 1 = programs
         private int _page;
@@ -69,6 +70,11 @@ namespace Ilot
         private GlobalSystemMediaTransportControlsSession? _session;
         private bool _hasCover;
 
+        // Discord microphone
+        private DiscordMic? _mic;
+        private bool _micShown;
+        private static readonly Brush MicMutedBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x5C));
+
         // Volume
         private MMDeviceEnumerator? _audioEnum;
         private MMDevice? _speaker;
@@ -77,21 +83,22 @@ namespace Ilot
         private static CultureInfo Fr => CultureInfo.CurrentCulture;
         private readonly bool _preview;
 
-        public MainWindow(bool preview = false)
+        public MainWindow(bool preview = false, bool taskbar = false)
         {
             _preview = preview;
-            _s = preview ? new Settings { Accent = "#A78BFA" } : Settings.Load();
+            _s = preview ? new Settings { Accent = "#A78BFA", Dock = taskbar ? "taskbar" : "top" } : Settings.Load();
             InitializeComponent();
             if (preview) IsHitTestVisible = false; // a passing mouse must not change the captures
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
             Top = 0;
 
-            _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); if (Island.IsMouseOver && _s.Mode == "hover") SetExpanded(true); };
+            _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); if (Island.IsMouseOver && !OverMiniMic && _s.Mode == "hover") SetExpanded(true); };
             _leaveTimer.Tick += (_, _) => { _leaveTimer.Stop(); if (!Island.IsMouseOver && !_optionsOpen && _s.Mode != "open") SetExpanded(false); };
             _hudTimer.Tick += (_, _) => { _hudTimer.Stop(); _hud = false; UpdateLayers(); };
             _tick.Tick += (_, _) => OnTick();
             _pulseTimer.Tick += (_, _) => { _pulseTimer.Stop(); _pulse = false; UpdateLayers(); };
             _procKick.Tick += (_, _) => { _procKick.Stop(); RefreshProcs(); };
+            _frontTimer.Tick += (_, _) => { if (IsVisible) Native.KeepOnTop(_hwnd); };
             BuildProcRows();
             _fanSend.Tick += (_, _) => SendFanTarget();
 
@@ -103,6 +110,7 @@ namespace Ilot
                 _tick.Start();
                 CreateTray();
                 InitVolume();
+                InitMic();
                 await InitMediaAsync();
             };
             Closed += (_, _) => Cleanup();
@@ -120,6 +128,14 @@ namespace Ilot
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
         {
             if (msg == Native.WM_MOUSEACTIVATE) { handled = true; return new IntPtr(Native.MA_NOACTIVATE); }
+            if (msg == Native.WM_PULSE && !_preview) { handled = true; HourPulse(DateTime.Now, force: true, text: "NEW"); }
+            if (msg == Native.WM_ALARM_STOP && !_preview) { handled = true; StopAlarm(); }
+            if (msg == Native.WM_COPYDATA && !_preview && Native.ReadAlarm(l) is string alarm)
+            {
+                handled = true;
+                StartAlarm(alarm);
+                return new IntPtr(1);
+            }
             return IntPtr.Zero;
         }
 
@@ -141,8 +157,9 @@ namespace Ilot
             MusicCol.Visibility = MusicSep.Visibility = _s.Music ? Visibility.Visible : Visibility.Collapsed;
             UpdateMusicCompact();
 
+            ApplyDock();
             ApplyLayout();
-            if (_s.Mode == "open") _expanded = true;
+            if (_s.Mode == "open") _expanded = !_alarm;
             else if (_expanded && !_preview && !Island.IsMouseOver && !_optionsOpen) _expanded = false;
 
             OnTick();
@@ -157,6 +174,8 @@ namespace Ilot
             ModeHover.IsChecked = _s.Mode == "hover";
             ModeClick.IsChecked = _s.Mode == "click";
             ModeOpen.IsChecked = _s.Mode == "open";
+            DockTop.IsChecked = !Low;
+            DockTaskbar.IsChecked = Low;
             OptStats.IsChecked = _s.CompactStats;
             PulseBig.IsChecked = _s.HourPulse == "big";
             PulseGlow.IsChecked = _s.HourPulse == "glow";
@@ -187,6 +206,35 @@ namespace Ilot
             if (_loadingOptions) return;
             _s.Mode = sender == ModeOpen ? "open" : sender == ModeClick ? "click" : "hover";
             Commit();
+        }
+
+        private void Dock_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_loadingOptions) return;
+            _s.Dock = sender == DockTaskbar ? "taskbar" : "top";
+            OptionsPopup.IsOpen = false; // the panel would stay where the island was
+            Commit();
+        }
+
+        /// In the taskbar: the island is a pill over the middle of the Windows taskbar and opens upward.
+        private bool Low => _s.Dock == "taskbar";
+
+        private void ApplyDock()
+        {
+            bool low = Low;
+            Top = low ? SystemParameters.PrimaryScreenHeight - Height : 0;
+            var side = low ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            Island.VerticalAlignment = side;
+            // Centered in the height of the taskbar (a small gap when the taskbar is elsewhere or hidden).
+            double bar = SystemParameters.PrimaryScreenHeight - SystemParameters.WorkArea.Bottom;
+            Island.Margin = new Thickness(0, 0, 0, low ? Math.Max(4, (bar - CompactH * _s.Scale) / 2) : 0);
+            Island.BorderThickness = low ? new Thickness(1) : new Thickness(1, 0, 1, 1);
+            // The closed states stay against the fixed edge while the island grows.
+            foreach (var layer in new FrameworkElement[] { CompactLayer, HudLayer, PulseLayer, AlarmLayer }) layer.VerticalAlignment = side;
+            OptionsPopup.Placement = low ? PlacementMode.Top : PlacementMode.Bottom;
+            OptionsPopup.VerticalOffset = low ? -8 : 8;
+            // Windows puts its taskbar back in front when it is used: go back over it quickly.
+            if (low && !_preview) _frontTimer.Start(); else _frontTimer.Stop();
         }
 
         private void Size_Checked(object sender, RoutedEventArgs e)
@@ -274,6 +322,7 @@ namespace Ilot
         {
             if (_expanded && _s.Big) { _w.Target = BigW; _h.Target = BigH; }
             else if (_expanded) { _w.Target = _s.Music ? ExpandedWMusic : ExpandedWNoMusic; _h.Target = ExpandedH; }
+            else if (_alarm) { _w.Target = AlarmWidth(); _h.Target = PulseH; }
             else if (_pulse) { _w.Target = PulseW; _h.Target = PulseH; }
             else if (_hud) { _w.Target = HudW; _h.Target = CompactH; }
             else { _w.Target = CompactWidth(); _h.Target = CompactH; }
@@ -296,7 +345,7 @@ namespace Ilot
             Island.Width = Math.Max(1, w);
             Island.Height = Math.Max(1, h);
             double r = Math.Min(26, Math.Max(14, h / 2.2));
-            Island.CornerRadius = new CornerRadius(0, 0, r, r);
+            Island.CornerRadius = Low ? new CornerRadius(r) : new CornerRadius(0, 0, r, r);
 
             // Stop the loop at rest: zero CPU when nothing moves.
             if (_w.AtRest && _h.AtRest)
@@ -311,7 +360,19 @@ namespace Ilot
         private void Island_MouseEnter(object sender, MouseEventArgs e)
         {
             _leaveTimer.Stop();
-            if (!_expanded && _s.Mode == "hover") _hoverTimer.Start();
+            if (_alarm) { TryDismissAlarm(); return; }
+            if (!_expanded && _s.Mode == "hover" && !OverMiniMic) _hoverTimer.Start();
+        }
+
+        /// The mouse rests on the small microphone: the island stays closed, so that a click can reach it.
+        private bool OverMiniMic => _micShown && !_expanded && MiniMic.IsMouseOver;
+
+        private void Island_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_alarm) { TryDismissAlarm(); return; }
+            if (_expanded || _s.Mode != "hover") return;
+            if (OverMiniMic) _hoverTimer.Stop();
+            else if (!_hoverTimer.IsEnabled) _hoverTimer.Start();
         }
 
         private void Island_MouseLeave(object sender, MouseEventArgs e)
@@ -322,6 +383,7 @@ namespace Ilot
 
         private void Island_LeftClick(object sender, MouseButtonEventArgs e)
         {
+            if (_alarm) { StopAlarm(); return; }
             if (_s.Mode == "click") SetExpanded(!_expanded);
             else if (_expanded && !_s.Big && _page != 2) SetPage((_page + 1) % 3); // fans page: the click is for the slider
         }
@@ -519,17 +581,19 @@ namespace Ilot
         {
             if (_expanded == on) return;
             _expanded = on;
-            if (on) RefreshStats();
+            if (on) { RefreshStats(); _ = RefreshMusicVolumeAsync(); }
             UpdateLayers();
         }
 
         private void UpdateLayers()
         {
-            bool pulse = _pulse && !_expanded;
-            bool compact = !_expanded && !_hud && !pulse;
+            bool alarm = _alarm && !_expanded;
+            bool pulse = _pulse && !_expanded && !alarm;
+            bool compact = !_expanded && !_hud && !pulse && !alarm;
             Fade(CompactLayer, compact ? 1 : 0, compact ? 120 : 0);
-            Fade(HudLayer, !_expanded && !pulse && _hud ? 1 : 0, 0);
+            Fade(HudLayer, !_expanded && !pulse && !alarm && _hud ? 1 : 0, 0);
             Fade(PulseLayer, pulse ? 1 : 0, pulse ? 140 : 0);
+            Fade(AlarmLayer, alarm ? 1 : 0, alarm ? 140 : 0);
             bool dots = _expanded && !_s.Big;
             if (dots) PageDots.Visibility = Visibility.Visible;
             Fade(PageDots, dots ? 1 : 0, dots ? 160 : 0, () =>
@@ -579,6 +643,7 @@ namespace Ilot
                 if (_expanded || _s.CompactStats) RefreshStats();
                 if (_expanded && (_page == 1 || _s.Big)) RefreshProcs();
                 if (_expanded && (_page == 2 || _s.Big)) _ = RefreshFansAsync();
+                if (_expanded && (_page == 0 || _s.Big)) _ = RefreshMusicVolumeAsync();
             }
             // The service hands control back to the BIOS if it hears nothing from Ilot: remind it of the setting.
             if (!_preview && _s.FanManual && _seconds % 5 == 0) _ = FanClient.SetAsync(_s.FanPercent);
@@ -633,9 +698,9 @@ namespace Ilot
 
         // ───────────── Hourly pulse ─────────────
 
-        private void HourPulse(DateTime t, bool force = false)
+        private void HourPulse(DateTime t, bool force = false, string? text = null)
         {
-            if (_s.HourPulse == "off" || !IsVisible || (_expanded && !force)) return;
+            if (_alarm || _s.HourPulse == "off" || !IsVisible || (_expanded && !force)) return;
 
             // Light wave (both styles)
             var glow = new DoubleAnimation(0.18, 0.95, TimeSpan.FromMilliseconds(420))
@@ -648,12 +713,113 @@ namespace Ilot
 
             if (_s.HourPulse == "big" && !_expanded)
             {
-                PulseText.Text = t.ToString("HH:00", Fr);
+                PulseText.Text = text ?? t.ToString("HH:00", Fr);
                 _pulse = true;
                 _pulseTimer.Stop();
                 _pulseTimer.Start();
                 UpdateLayers();
             }
+        }
+
+        // ───────────── Alarm: stays and pulses until the mouse goes over the island ─────────────
+
+        private const double AlarmBeat = 0.84;   // one glow beat, in seconds
+        private const double AlarmGrace = 1.2;   // shown at least this long, even with the mouse already there
+        private bool _alarm;
+        private int _alarmBeat;
+        private double _alarmStart;
+        private Native.Point _alarmCursor;
+        private readonly DispatcherTimer _alarmTimer = new() { Interval = TimeSpan.FromSeconds(AlarmBeat) };
+        private readonly DispatcherTimer _alarmGraceTimer = new();
+
+        private double AlarmWidth()
+        {
+            AlarmPanel.Measure(new Size(double.PositiveInfinity, PulseH));
+            return Math.Clamp(AlarmPanel.DesiredSize.Width + 64, PulseW, BigW);
+        }
+
+        private void StartAlarm(string text)
+        {
+            if (!_alarm)
+            {
+                _alarmTimer.Tick += AlarmTick;
+                _alarmGraceTimer.Tick += AlarmGraceTick;
+            }
+            AlarmText.Text = text;
+            _alarm = true;
+            _alarmBeat = 0;
+            _alarmStart = _clock.Elapsed.TotalSeconds;
+            _alarmCursor = Native.Cursor();
+            if (_userHidden) SetUserHidden(false);
+            _hoverTimer.Stop(); _leaveTimer.Stop(); _pulseTimer.Stop(); _alarmGraceTimer.Stop();
+            _pulse = false;
+            _expanded = false;
+            Island.Cursor = Cursors.Hand;
+            UpdateLayers();
+            _alarmTimer.Stop();
+            _alarmTimer.Start();
+            AlarmTick(null, EventArgs.Empty);
+        }
+
+        /// Three beats (glow + a small jump of the island), two beats of rest, and again.
+        private void AlarmTick(object? sender, EventArgs e)
+        {
+            int beat = _alarmBeat++ % 5;
+            if (!IsVisible || beat >= 3) return;
+            if (beat == 0)
+            {
+                var beatTime = TimeSpan.FromSeconds(AlarmBeat / 2);
+                var glow = new DoubleAnimation(0.18, 0.95, beatTime)
+                { AutoReverse = true, RepeatBehavior = new RepeatBehavior(3), FillBehavior = FillBehavior.Stop,
+                  EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+                var blur = new DoubleAnimation(16, 48, beatTime)
+                { AutoReverse = true, RepeatBehavior = new RepeatBehavior(3), FillBehavior = FillBehavior.Stop };
+                Glow.BeginAnimation(DropShadowEffect.OpacityProperty, glow);
+                Glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, blur);
+                var dot = new DoubleAnimation(1, 0.2, beatTime)
+                { AutoReverse = true, RepeatBehavior = new RepeatBehavior(3), FillBehavior = FillBehavior.Stop };
+                AlarmDot.BeginAnimation(OpacityProperty, dot);
+            }
+            _w.Kick(1300);
+            _h.Kick(240);
+            Retarget();
+        }
+
+        /// The mouse is on the island. A mouse that was already there and has not moved does not count:
+        /// the island grows under it when the alarm starts.
+        private void TryDismissAlarm()
+        {
+            var p = Native.Cursor();
+            if (Math.Abs(p.X - _alarmCursor.X) < 4 && Math.Abs(p.Y - _alarmCursor.Y) < 4) return;
+            double left = AlarmGrace - (_clock.Elapsed.TotalSeconds - _alarmStart);
+            if (left <= 0) { StopAlarm(); return; }
+            _alarmGraceTimer.Stop();
+            _alarmGraceTimer.Interval = TimeSpan.FromSeconds(left);
+            _alarmGraceTimer.Start();
+        }
+
+        private void AlarmGraceTick(object? sender, EventArgs e)
+        {
+            _alarmGraceTimer.Stop();
+            if (_alarm && Island.IsMouseOver) StopAlarm();
+        }
+
+        private void StopAlarm()
+        {
+            if (!_alarm) return;
+            _alarm = false;
+            _alarmTimer.Stop();
+            _alarmGraceTimer.Stop();
+            _alarmTimer.Tick -= AlarmTick;
+            _alarmGraceTimer.Tick -= AlarmGraceTick;
+            Glow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+            Glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, null);
+            AlarmDot.BeginAnimation(OpacityProperty, null);
+            Island.Cursor = null;
+            if (_s.Mode == "open") _expanded = true;
+            UpdateLayers();
+            // Back to the usual behavior: the mouse that stopped the alarm also opens the island.
+            if (Island.IsMouseOver && !_expanded && _s.Mode == "hover") _hoverTimer.Start();
         }
 
         // ───────────── Programs page ─────────────
@@ -915,9 +1081,48 @@ namespace Ilot
         /// Small cover art in the bar, only if music is enabled.
         private void UpdateMusicCompact()
         {
-            bool show = _s.Music && _playing;
+            bool show = _s.Music && _playing && !_micShown; // the microphone takes this place
             MiniCover.Visibility = show && _hasCover ? Visibility.Visible : Visibility.Collapsed;
-            Pulse.Visibility = MiniCover.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            Pulse.Visibility = MiniCover.Visibility == Visibility.Visible || _micShown ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // ───────────── Discord microphone ─────────────
+
+        private void InitMic()
+        {
+            if (_s.DiscordAppId.Length == 0) return;
+            _mic = new DiscordMic(_s.DiscordAppId);
+            _mic.Changed += () => Dispatcher.InvokeAsync(() => ShowMic(_mic.Linked, _mic.NeedsLink, _mic.Muted));
+            _mic.Start();
+        }
+
+        /// linked: Discord answers and muted is real; needsLink: Discord waits for the user's one-time authorization.
+        private void ShowMic(bool linked, bool needsLink, bool muted)
+        {
+            bool shown = linked || needsLink;
+            string glyph = linked && muted ? "\uEC54" : "\uE720";
+            Brush brush = needsLink ? (Brush)FindResource("Faint") : muted ? MicMutedBrush : Brushes.White;
+            MiniMic.Text = glyph; MiniMic.Foreground = brush;
+            MicBtn.Content = glyph; MicBtn.Foreground = brush;
+            MicBtn.ToolTip = needsLink ? "Link Discord (one click on Authorize)" : muted ? "Discord: muted. Click to unmute" : "Discord: mic on. Click to mute";
+            MiniMic.Visibility = MicBtn.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            if (shown == _micShown) return;
+            _micShown = shown;
+            UpdateMusicCompact();
+            Retarget();
+        }
+
+        private async void Mic_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mic == null) return;
+            if (_mic.NeedsLink) _mic.Link(); else await _mic.ToggleAsync();
+        }
+
+        private void MiniMic_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (_expanded || _alarm) return; // hidden under the open island: the click is not for it
+            e.Handled = true;
+            Mic_Click(sender, e);
         }
 
 
@@ -951,6 +1156,71 @@ namespace Ilot
             _hudTimer.Stop();
             _hudTimer.Start();
             UpdateLayers();
+        }
+
+        // ───────────── YouTube Music volume: the page's own slider, through Kitsu Music ─────────────
+
+        private bool _volLoading, _volSending;
+        private int? _volPending;
+        private double _volTouched = -10;
+
+        private async Task RefreshMusicVolumeAsync()
+        {
+            if (_preview || !_s.Music) return;
+            int? v = await MusicVolume.GetAsync();
+            // Not while the hand is on it: the page's value would pull the thumb back.
+            if (_volSending || _clock.Elapsed.TotalSeconds - _volTouched < 1.5) return;
+            ShowMusicVolume(v);
+        }
+
+        /// null: no page to drive, the row hides.
+        private void ShowMusicVolume(int? volume)
+        {
+            MusicVolRow.Visibility = volume == null ? Visibility.Collapsed : Visibility.Visible;
+            if (volume is not int v) return;
+            _volLoading = true;
+            MusicVolSlider.Value = v;
+            _volLoading = false;
+            ShowMusicVolumeText(v);
+        }
+
+        private void ShowMusicVolumeText(int v)
+        {
+            MusicVolText.Text = v.ToString();
+            MusicVolIcon.Text = v == 0 ? "\uE74F" : v < 34 ? "\uE993" : v < 67 ? "\uE994" : "\uE995";
+        }
+
+        private void MusicVol_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_volLoading) return;
+            int v = (int)Math.Round(MusicVolSlider.Value);
+            ShowMusicVolumeText(v);
+            _volTouched = _clock.Elapsed.TotalSeconds;
+            _volPending = v;
+            if (!_volSending) SendMusicVolume();
+        }
+
+        /// Follows the gesture: one request at a time, always the latest value.
+        private async void SendMusicVolume()
+        {
+            _volSending = true;
+            try
+            {
+                while (_volPending is int v)
+                {
+                    _volPending = null;
+                    await MusicVolume.SetAsync(v);
+                }
+            }
+            finally { _volSending = false; }
+        }
+
+        private void MusicVol_Release(object sender, MouseButtonEventArgs e) => e.Handled = true; // not a click on the island
+
+        private void MusicVol_Wheel(object sender, MouseWheelEventArgs e)
+        {
+            e.Handled = true; // not a page change
+            MusicVolSlider.Value = Math.Clamp(Math.Round(MusicVolSlider.Value) + (e.Delta > 0 ? 5 : -5), 0, 100);
         }
 
         // ───────────── Notification area icon ─────────────
@@ -1000,8 +1270,10 @@ namespace Ilot
 
         // ───────────── Preview mode: renders the states to PNG ─────────────
 
-        public async Task RenderPreviewAsync(string dir, bool liveMedia = false)
+        public async Task RenderPreviewAsync(string dir, bool liveMedia = false, bool volume = false, string? mic = null)
         {
+            if (mic != null) ShowMic(mic != "link", mic == "link", mic == "muted"); // sample Discord microphone: "on", "muted" or "link"
+            if (volume) ShowMusicVolume(await MusicVolume.GetAsync() ?? 60); // the YouTube Music volume row: real value, or a sample
             Directory.CreateDirectory(dir);
             await Task.Delay(400);
             RefreshStats(); await Task.Delay(1000); RefreshStats();
@@ -1045,6 +1317,11 @@ namespace Ilot
             await Task.Delay(700);
             Save(base.Content as FrameworkElement, Path.Combine(dir, "8-pulse.png"));
             await Task.Delay(2600);
+            StartAlarm("Break the Boss is ready");
+            await Task.Delay(900);
+            Save(base.Content as FrameworkElement, Path.Combine(dir, "10-alarm.png"));
+            StopAlarm();
+            await Task.Delay(700);
             OpenOptions();
             await Task.Delay(800);
             Save(OptionsPanel, Path.Combine(dir, "9-options.png"), 14);
@@ -1059,7 +1336,8 @@ namespace Ilot
             if (el.IsAncestorOf(Island))
             {
                 var isl = Island.TransformToAncestor(el).TransformBounds(new Rect(0, 0, Island.ActualWidth, Island.ActualHeight));
-                area = new Rect(isl.X - 36, 0, isl.Width + 72, isl.Bottom + 28);
+                area = Low ? new Rect(isl.X - 36, isl.Y - 28, isl.Width + 72, el.ActualHeight - isl.Y + 28)
+                           : new Rect(isl.X - 36, 0, isl.Width + 72, isl.Bottom + 28);
             }
             area.Offset(VisualTreeHelper.GetOffset(el)); // VisualBrush counts from the parent
             int w = (int)Math.Ceiling(area.Width), h = (int)Math.Ceiling(area.Height);
@@ -1080,8 +1358,10 @@ namespace Ilot
         private void Cleanup()
         {
             _tick.Stop();
+            _frontTimer.Stop();
             if (_animating) CompositionTarget.Rendering -= OnFrame;
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
+            _mic?.Dispose();
             _speaker?.Dispose();
             _audioEnum?.Dispose();
         }
