@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace Ilot
@@ -9,6 +10,8 @@ namespace Ilot
     {
         /// "hover": opens when the mouse passes over; "click": opens on click; "open": always open.
         public string Mode { get; set; } = "hover";
+        /// Where the island sits: "top" (top of the screen) or "taskbar" (a pill over the middle of the Windows taskbar, opening upward).
+        public string Dock { get; set; } = "top";
         public bool Music { get; set; } = true;
         public bool CompactStats { get; set; } = true;
         /// Open as "large" (everything on one screen) instead of "medium" (pages).
@@ -21,6 +24,8 @@ namespace Ilot
         public bool FanManual { get; set; } = false;
         public int FanPercent { get; set; } = 50;
         public bool HideFullscreen { get; set; } = true;
+        /// Application ID of the user's own Discord application: shows their Discord microphone in the island. Empty = off.
+        public string DiscordAppId { get; set; } = "";
         public string Accent { get; set; } = "#4FD1FF";
         public double Scale { get; set; } = 1.0;
 
@@ -46,6 +51,8 @@ namespace Ilot
         {
             Mode = Mode switch { "survol" => "hover", "clic" => "click", "ouvert" => "open", "click" or "open" => Mode, _ => "hover" };
             HourPulse = HourPulse switch { "grand" => "big", "lueur" => "glow", "aucun" => "off", "glow" or "off" => HourPulse, _ => "big" };
+            if (Dock != "taskbar") Dock = "top";
+            DiscordAppId = new string((DiscordAppId ?? "").Where(char.IsAsciiDigit).ToArray());
             if (ProcSort is not ("cpu" or "vram")) ProcSort = "ram";
             FanPercent = Math.Clamp(FanPercent, 0, 100);
             Scale = Math.Clamp(Scale, 0.8, 1.4);
