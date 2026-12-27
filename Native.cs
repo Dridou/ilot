@@ -55,7 +55,7 @@ namespace Ilot
         internal static Point Cursor() { GetCursorPos(out Point p); return p; }
 
         /// One line, no control characters, 60 characters at most.
-        private static string CleanAlarmText(string text)
+        internal static string CleanAlarmText(string text)
         {
             var sb = new System.Text.StringBuilder();
             foreach (char c in text) sb.Append(char.IsControl(c) ? ' ' : c);

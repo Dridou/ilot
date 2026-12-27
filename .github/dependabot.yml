@@ -1,0 +1,8 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories: ['/', '/IlotFans', '/tests/Ilot.Tests']
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

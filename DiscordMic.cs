@@ -38,7 +38,13 @@ namespace Ilot
         public bool NeedsLink { get; private set; }
         public bool Muted { get; private set; }
 
-        public DiscordMic(string appId) { _appId = appId; }
+        public DiscordMic(string appId) : this(appId, "discord-ipc-", DefaultTokenFile) { }
+
+        /// For the tests: another pipe name and another token file, so that neither Discord nor the real tokens are touched.
+        internal DiscordMic(string appId, string pipePrefix, string tokenFile) { _appId = appId; _pipePrefix = pipePrefix; _tokenFile = tokenFile; }
+
+        private static string DefaultTokenFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ilot", "discord.bin");
+        private readonly string _pipePrefix, _tokenFile;
 
         public void Start() => _ = Task.Run(RunAsync);
 
@@ -80,7 +86,7 @@ namespace Ilot
             if (first == null || first.Value.op != 1) return;
             var reader = ReadLoopAsync(ct);
 
-            var tokens = Tokens.Load();
+            var tokens = Tokens.Load(_tokenFile);
             if (tokens != null && tokens.Expires < DateTime.UtcNow.AddDays(2)) tokens = await RefreshAsync(tokens) ?? tokens;
             if (tokens != null && !await AuthenticateAsync(tokens.Access))
             {
@@ -103,12 +109,12 @@ namespace Ilot
             await reader;
         }
 
-        private static async Task<NamedPipeClientStream?> ConnectAsync(CancellationToken ct)
+        private async Task<NamedPipeClientStream?> ConnectAsync(CancellationToken ct)
         {
             for (int i = 0; i < 10; i++)
             {
-                if (!File.Exists(@"\\.\pipe\discord-ipc-" + i)) continue;
-                var p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
+                if (!File.Exists(@"\\.\pipe\" + _pipePrefix + i)) continue;
+                var p = new NamedPipeClientStream(".", _pipePrefix + i, PipeDirection.InOut, PipeOptions.Asynchronous);
                 try { await p.ConnectAsync(400, ct); return p; }
                 catch { p.Dispose(); }
             }
@@ -140,7 +146,7 @@ namespace Ilot
             string.IsNullOrEmpty(old.Refresh) ? Task.FromResult<Tokens?>(null)
             : TokenRequestAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = old.Refresh, ["client_id"] = _appId });
 
-        private static async Task<Tokens?> TokenRequestAsync(Dictionary<string, string> form)
+        private async Task<Tokens?> TokenRequestAsync(Dictionary<string, string> form)
         {
             try
             {
@@ -155,7 +161,7 @@ namespace Ilot
                     Expires = DateTime.UtcNow.AddSeconds(root.TryGetProperty("expires_in", out var ex) ? ex.GetDouble() : 0),
                 };
                 if (t.Access.Length == 0) return null;
-                t.Save();
+                t.Save(_tokenFile);
                 return t;
             }
             catch { return null; }
@@ -164,8 +170,9 @@ namespace Ilot
         /// For a check from the command line: renews the stored tokens now. True if Discord accepted.
         public static async Task<bool> RefreshStoredAsync(string appId)
         {
-            var t = Tokens.Load();
-            return t != null && await new DiscordMic(appId).RefreshAsync(t) != null;
+            var mic = new DiscordMic(appId);
+            var t = Tokens.Load(mic._tokenFile);
+            return t != null && await mic.RefreshAsync(t) != null;
         }
 
         // ── Frames: int32 opcode, int32 length, JSON ──
@@ -273,26 +280,24 @@ namespace Ilot
             public string Refresh { get; set; } = "";
             public DateTime Expires { get; set; }
 
-            private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ilot", "discord.bin");
-
-            public static Tokens? Load()
+            public static Tokens? Load(string file)
             {
                 try
                 {
-                    if (!File.Exists(FilePath)) return null;
-                    byte[] clear = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), null, DataProtectionScope.CurrentUser);
+                    if (!File.Exists(file)) return null;
+                    byte[] clear = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
                     var t = JsonSerializer.Deserialize<Tokens>(clear);
                     return t is { Access.Length: > 0 } ? t : null;
                 }
                 catch { return null; }
             }
 
-            public void Save()
+            public void Save(string file)
             {
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                    File.WriteAllBytes(FilePath, ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(this), null, DataProtectionScope.CurrentUser));
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file, ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(this), null, DataProtectionScope.CurrentUser));
                 }
                 catch { }
             }

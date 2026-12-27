@@ -16,6 +16,13 @@ namespace Ilot
         public static Task<int?> GetAsync() => SendAsync("GET");
         public static Task<int?> SetAsync(int volume) => SendAsync("SET " + Math.Clamp(volume, 0, 100));
 
+        /// "OK <volume> <muted>", or "NONE" when the page is not open.
+        internal static int? ParseReply(string reply)
+        {
+            string[] parts = reply.Trim().Split(' ');
+            return parts.Length >= 2 && parts[0] == "OK" && int.TryParse(parts[1], out int v) ? Math.Clamp(v, 0, 100) : null;
+        }
+
         private static async Task<int?> SendAsync(string cmd)
         {
             await One.WaitAsync();
@@ -35,9 +42,7 @@ namespace Ilot
                     sb.Append(Encoding.ASCII.GetString(buf, 0, n));
                     if (sb[^1] == '\n') break;
                 }
-                // "OK <volume> <muted>", or "NONE" when the page is not open
-                string[] parts = sb.ToString().Trim().Split(' ');
-                return parts.Length >= 2 && parts[0] == "OK" && int.TryParse(parts[1], out int v) ? Math.Clamp(v, 0, 100) : null;
+                return ParseReply(sb.ToString());
             }
             catch { return null; } // program not running, or busy
             finally { One.Release(); }

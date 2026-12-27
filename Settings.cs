@@ -39,8 +39,18 @@ namespace Ilot
             try
             {
                 string path = File.Exists(FilePath) ? FilePath : OldFilePath;
-                if (File.Exists(path)) s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? s;
+                if (File.Exists(path)) return Parse(File.ReadAllText(path));
             }
+            catch { }
+            s.Normalize();
+            return s;
+        }
+
+        /// Settings from the text of a settings file; anything unreadable or out of range falls back to a safe value.
+        internal static Settings Parse(string json)
+        {
+            var s = new Settings();
+            try { s = JsonSerializer.Deserialize<Settings>(json) ?? s; }
             catch { }
             s.Normalize();
             return s;
@@ -49,6 +59,7 @@ namespace Ilot
         /// Maps values from early (French) versions and clamps anything out of range.
         private void Normalize()
         {
+            Accent ??= ""; ProcSort ??= "";
             Mode = Mode switch { "survol" => "hover", "clic" => "click", "ouvert" => "open", "click" or "open" => Mode, _ => "hover" };
             HourPulse = HourPulse switch { "grand" => "big", "lueur" => "glow", "aucun" => "off", "glow" or "off" => HourPulse, _ => "big" };
             if (Dock != "taskbar") Dock = "top";

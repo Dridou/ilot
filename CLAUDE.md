@@ -7,6 +7,8 @@ A Dynamic Island–style notch for Windows, at the top of the screen. WPF, .NET 
 - Output: `bin\Release\net9.0-windows10.0.19041.0\Ilot.exe`. Single instance (mutex): close Ilot before rebuilding in place, or build with `-o` elsewhere.
 - `Ilot.exe --preview <folder>` saves a PNG of every state (compact, volume, medium, apps, fans, large, pulse, options) in purple with sample apps, fans and music, without touching the mouse (`--live-media`: real current track). README images in `docs/` come from it. Use it to check any visual change.
 
+- Tests: `dotnet test tests/Ilot.Tests` (add `--artifacts-path <folder>` while Ilot is running). Every input another program can send must be covered there; GitHub runs them with a secret scan, CodeQL and a dependency audit.
+
 ## Files
 - `MainWindow.xaml(.cs)`: the island (compact / volume HUD / hourly pulse / medium with 3 pages: gauges, apps, fans; large = all three on one screen, button top-right) and the right-click options panel.
 - `Processes.cs`: per-app CPU / RAM / VRAM grouped by name, sampled only while visible.
